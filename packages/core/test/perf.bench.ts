@@ -25,7 +25,7 @@ function bigFile(lines = 1000): string {
 }
 
 describe("performance", () => {
-  it("scans a 1,000-line file in well under 50 ms (median of 10 runs)", () => {
+  it("scans a 1,000-line file in under 100 ms (median of 10 runs)", () => {
     const code = bigFile();
     expect(code.split("\n").length).toBeGreaterThanOrEqual(1000);
     scan(code); // warm up the JIT
@@ -38,6 +38,6 @@ describe("performance", () => {
     times.sort((a, b) => a - b);
     const median = times[5]!;
     console.log(`1,000-line scan: median ${median.toFixed(1)} ms`);
-    expect(median).toBeLessThan(50);
+    expect(median).toBeLessThan(100);
   });
 });

@@ -8,8 +8,8 @@ export { ScanContext } from "./context.js";
 export { parseCode } from "./parser.js";
 export { applyEdits, offsetAt } from "./fixes/apply.js";
 
-/** Base URL of the rule docs on the web app; each finding links to `${DOCS_BASE_URL}/EG001`. */
-export const DOCS_BASE_URL = "https://express-guard.dev/rules";
+/** Base URL of the rule docs on the web app; each finding links to `${DOCS_BASE_URL}/SL001`. */
+export const DOCS_BASE_URL = "https://shieldlint.dev/rules";
 
 export function listRules(): ReadonlyArray<Omit<Rule, "check">> {
   return allRules.map(({ check: _check, ...meta }) => meta);

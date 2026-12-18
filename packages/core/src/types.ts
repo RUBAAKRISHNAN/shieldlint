@@ -1,5 +1,5 @@
 /**
- * Public types for the Express Guard scanner.
+ * Public types for the ShieldLint scanner.
  *
  * Positions are 0-based for both line and column (the same convention as
  * VS Code and the Language Server Protocol). Babel reports 1-based lines, so
@@ -33,7 +33,7 @@ export interface Fix {
 }
 
 export interface Finding {
-  /** Rule id, e.g. "EG001". */
+  /** Rule id, e.g. "SL001". */
   ruleId: string;
   severity: Severity;
   /** One line, shown as the squiggle message. */
@@ -58,7 +58,7 @@ export interface ScanOptions {
   /** Used to pick parser plugins (.ts / .tsx / .js / .jsx). */
   filename?: string;
   rules?: RuleConfig;
-  /** Extra route paths that count as authentication routes (EG002). */
+  /** Extra route paths that count as authentication routes (SL002). */
   extraAuthRoutes?: string[];
 }
 

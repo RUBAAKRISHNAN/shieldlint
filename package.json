@@ -1,5 +1,5 @@
 {
-  "name": "express-guard",
+  "name": "shieldlint",
   "private": true,
   "description": "Catch security bugs in Express.js code while you type.",
   "license": "MIT",
