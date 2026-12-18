@@ -1,0 +1,52 @@
+{
+  "name": "shieldlint",
+  "displayName": "ShieldLint",
+  "description": "Catch security bugs in Express.js code while you type: squiggles, explanations and one-click fixes.",
+  "version": "0.1.0",
+  "publisher": "shieldlint",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "express",
+    "security",
+    "owasp",
+    "lint"
+  ],
+  "activationEvents": [
+    "onLanguage:javascript",
+    "onLanguage:typescript",
+    "onLanguage:javascriptreact",
+    "onLanguage:typescriptreact"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "ShieldLint only reads open files; it never runs workspace code."
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {},
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:integration": "node esbuild.mjs --tests && node out/test/runTest.js",
+    "vscode:prepublish": "node esbuild.mjs --production"
+  },
+  "devDependencies": {
+    "@shieldlint/core": "*",
+    "@types/mocha": "^10.0.10",
+    "@types/vscode": "^1.90.0",
+    "@vscode/test-electron": "^4.0.0",
+    "esbuild": "^0.28.2",
+    "mocha": "^12.0.3"
+  }
+}

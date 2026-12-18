@@ -4,3 +4,5 @@ out
 coverage
 package-lock.json
 packages/core/test/fixtures
+packages/vscode/sample
+packages/vscode/test-fixtures

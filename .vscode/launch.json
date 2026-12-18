@@ -1,0 +1,31 @@
+{
+  // Press F5 to start a new VS Code window ("Extension Development Host") running ShieldLint
+  // from source, with the sample project open.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run ShieldLint extension",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/packages/vscode",
+        "${workspaceFolder}/packages/vscode/sample"
+      ],
+      "outFiles": ["${workspaceFolder}/packages/vscode/dist/**/*.js"],
+      "preLaunchTask": "build:extension"
+    },
+    {
+      "name": "Run ShieldLint integration tests",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/packages/vscode",
+        "--extensionTestsPath=${workspaceFolder}/packages/vscode/out/test/suite/index",
+        "--disable-extensions",
+        "${workspaceFolder}/packages/vscode/test-fixtures"
+      ],
+      "outFiles": ["${workspaceFolder}/packages/vscode/out/**/*.js"],
+      "preLaunchTask": "build:extension-tests"
+    }
+  ]
+}

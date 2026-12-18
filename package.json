@@ -1,5 +1,5 @@
 {
-  "name": "shieldlint",
+  "name": "shieldlint-monorepo",
   "private": true,
   "description": "Catch security bugs in Express.js code while you type.",
   "license": "MIT",
@@ -15,7 +15,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "lint": "eslint . && prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:integration": "npm run test:integration -w shieldlint"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
