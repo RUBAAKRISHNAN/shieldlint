@@ -250,6 +250,11 @@ export class ScanContext {
       }
       return { name: node.name, module: null, imported: null };
     }
+    // `require("helmet")` used inline, e.g. `app.use(require("helmet")())`.
+    if (isRequireOf(node)) {
+      const source = ((node as t.CallExpression).arguments[0] as t.StringLiteral).value;
+      return { name: source, module: source, imported: "*" };
+    }
     if (t.isCallExpression(node) || t.isNewExpression(node)) {
       return this.describe(
         (path as NodePath<t.CallExpression>).get("callee") as NodePath<t.Node>,

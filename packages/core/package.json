@@ -1,7 +1,7 @@
 {
-  "name": "@express-guard/core",
+  "name": "@shieldlint/core",
   "version": "0.1.0",
-  "description": "Express Guard scanner engine: finds security mistakes in Express.js code.",
+  "description": "ShieldLint scanner engine: finds security mistakes in Express.js code.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -29,9 +29,12 @@
     "@babel/types": "^8.1.8"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
+    "express": "^5.3.0",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "websec-kit": "^0.1.0"
   }
 }

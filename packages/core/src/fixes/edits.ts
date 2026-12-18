@@ -1,0 +1,129 @@
+/**
+ * Builders for minimal text edits. Every fix is a few inserts/replacements; we never
+ * reprint the AST, so the user's formatting and comments are left untouched.
+ */
+import type { NodePath } from "@babel/traverse";
+import * as t from "@babel/types";
+import type { ScanContext } from "../context.js";
+import type { Position, TextEdit } from "../types.js";
+
+export function insertAt(pos: Position, text: string): TextEdit {
+  return { range: { start: pos, end: pos }, newText: text };
+}
+
+export function replaceNode(ctx: ScanContext, node: t.Node, text: string): TextEdit {
+  return { range: ctx.toRange(node), newText: text };
+}
+
+/** Insert whole lines after the last line of `node` (after any trailing comment on that line). */
+export function insertLinesAfter(ctx: ScanContext, node: t.Node, lines: string[]): TextEdit {
+  const lastLine = (node.loc?.end.line ?? 1) - 1;
+  const column = (ctx.lines[lastLine] ?? "").replace(/\r$/, "").length;
+  return insertAt({ line: lastLine, column }, lines.map((l) => "\n" + l).join(""));
+}
+
+/** Insert whole lines before the first line of `node`. */
+export function insertLinesBefore(ctx: ScanContext, node: t.Node, lines: string[]): TextEdit {
+  const line = (node.loc?.start.line ?? 1) - 1;
+  return insertAt({ line, column: 0 }, lines.map((l) => l + "\n").join(""));
+}
+
+/** True when a statement is alone on its lines (only whitespace around it), so it can be moved. */
+export function ownsItsLines(ctx: ScanContext, node: t.Node): boolean {
+  const start = node.loc?.start;
+  const end = node.loc?.end;
+  if (!start || !end) return false;
+  const before = (ctx.lines[start.line - 1] ?? "").slice(0, start.column);
+  const after = (ctx.lines[end.line - 1] ?? "").slice(end.column);
+  return before.trim() === "" && after.trim() === "";
+}
+
+/** Delete the full lines a statement occupies, including the line break. */
+export function deleteLines(ctx: ScanContext, node: t.Node): TextEdit {
+  const startLine = (node.loc?.start.line ?? 1) - 1;
+  const endLine = (node.loc?.end.line ?? 1) - 1;
+  return {
+    range: { start: { line: startLine, column: 0 }, end: { line: endLine + 1, column: 0 } },
+    newText: "",
+  };
+}
+
+/**
+ * An import/require line for `{ name }` from `source`, in the file's own style
+ * (ESM `import` vs CommonJS `require`), placed after the existing imports.
+ */
+export function importEdit(ctx: ScanContext, source: string, name: string): TextEdit {
+  const line =
+    ctx.module.style === "esm"
+      ? `import { ${name} } from "${source}";`
+      : `const { ${name} } = require("${source}");`;
+  const at = ctx.module.importInsertLine;
+  if (at >= ctx.lines.length) {
+    const last = ctx.lines.length - 1;
+    return insertAt({ line: last, column: (ctx.lines[last] ?? "").length }, "\n" + line);
+  }
+  return insertAt({ line: at, column: 0 }, line + "\n");
+}
+
+// -----------------------------------------------------------------------------
+// websec-kit helpers
+// -----------------------------------------------------------------------------
+
+export const WEBSEC = "websec-kit";
+
+/**
+ * How to call `websec` in this file: the existing import's local name, or `websec` plus an
+ * import edit. Returns null if the name `websec` is already taken by something else.
+ */
+export function websecCallee(ctx: ScanContext): { callee: string; edits: TextEdit[] } | null {
+  for (const [local, imp] of ctx.module.imports) {
+    if (imp.source !== WEBSEC) continue;
+    if (imp.imported === "websec" || imp.imported === "default")
+      return { callee: local, edits: [] };
+    if (imp.imported === "*") return { callee: `${local}.websec`, edits: [] };
+  }
+  if (ctx.program.scope.hasBinding("websec")) return null;
+  return { callee: "websec", edits: [importEdit(ctx, WEBSEC, "websec")] };
+}
+
+/** A name not yet used in the file: `security`, then `securityStack`, `security2`, ... */
+export function freeName(ctx: ScanContext, base: string): string {
+  const taken = (n: string): boolean =>
+    ctx.program.scope.hasBinding(n) ||
+    ctx.declarators.some((d) => t.isIdentifier(d.node.id, { name: n }));
+  if (!taken(base)) return base;
+  if (!taken(`${base}Stack`)) return `${base}Stack`;
+  for (let i = 2; ; i++) if (!taken(`${base}${i}`)) return `${base}${i}`;
+}
+
+/** The statement that declares an Express app (`const app = express();`). */
+export function declarationStatement(
+  ctx: ScanContext,
+  decl: t.VariableDeclarator | t.AssignmentExpression,
+): NodePath<t.Statement> | null {
+  const path =
+    ctx.declarators.find((p) => p.node === decl) ?? ctx.assignments.find((p) => p.node === decl);
+  return path?.getStatementParent() ?? null;
+}
+
+/**
+ * Lines that set up websec-kit on an app, inserted right after `const app = express();`:
+ *
+ *   // websec-kit: security headers, CORS, rate limiting, CSRF and input checks.
+ *   // In production it needs SESSION_SECRET, CSRF_SECRET and JWT_SECRET (32+ chars each).
+ *   const security = websec();
+ *   app.use(security);
+ */
+export function websecSetupLines(
+  indent: string,
+  callee: string,
+  securityName: string,
+  app: string,
+): string[] {
+  return [
+    `${indent}// websec-kit: security headers, CORS, rate limiting, CSRF and input checks.`,
+    `${indent}// In production it needs SESSION_SECRET, CSRF_SECRET and JWT_SECRET (32+ chars each).`,
+    `${indent}const ${securityName} = ${callee}();`,
+    `${indent}${app}.use(${securityName});`,
+  ];
+}

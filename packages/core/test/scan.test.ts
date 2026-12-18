@@ -55,8 +55,9 @@ describe("scan()", () => {
     expect(scan(code, {}, [crashing, everyRoute])).toHaveLength(2);
   });
 
-  it("runs with the default (empty in phase 1) rule set", () => {
-    expect(scan(code)).toEqual([]);
+  it("runs the built-in rules by default", () => {
+    expect(scan(code).map((f) => f.ruleId)).toEqual(["SL001"]);
+    expect(scan(code, { rules: { SL001: false } })).toEqual([]);
     expect(t.isFile(t.file(t.program([])))).toBe(true);
   });
 });
