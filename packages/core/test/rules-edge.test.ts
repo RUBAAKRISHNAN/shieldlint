@@ -19,7 +19,7 @@ describe("SL001 edge cases", () => {
   it("uses a namespace import and picks a free variable name", () => {
     const code = `import express from "express";\nimport * as wk from "websec-kit";\nconst security = 1;\nconst app = express();`;
     const out = fixed(only("SL001", code)[0], code);
-    expect(out).toContain("const securityStack = wk.websec();");
+    expect(out).toContain("const securityStack = wk.websec({");
     expect(out).not.toContain('from "websec-kit";\nimport');
   });
 
@@ -54,7 +54,61 @@ describe("SL001 edge cases", () => {
   });
 });
 
+describe("SL001 starter config", () => {
+  const code = `const express = require("express");\nconst app = express();\napp.get("/", h);\n`;
+  const [f] = only("SL001", code);
+
+  it("inserts websec with a CORS allow-list from env and TODO comments", () => {
+    const out = fixed(f, code);
+    expect(out).toContain(
+      `const security = websec({\n  cors: { origins: process.env.CORS_ORIGINS?.split(",") ?? [] },\n});\napp.use(security);`,
+    );
+    expect(out).toContain("x-csrf-token");
+    expect(out).toContain('app.get("/csrf-token", security.csrfRoute())');
+    expect(out).toMatch(/TODO: in production set SESSION_SECRET, CSRF_SECRET and JWT_SECRET/);
+    expect(out).toMatch(/TODO: set CORS_ORIGINS/);
+  });
+
+  it("is not preferred and is excluded from Fix all, because it changes app behaviour", () => {
+    expect(f?.fix).toMatchObject({ isPreferred: false, excludeFromFixAll: true });
+  });
+});
+
 describe("SL002 edge cases", () => {
+  it("reports info with an authLimiter() fix when only websec's global limit applies", () => {
+    const code = `const { websec } = require("websec-kit");\nconst app = express();\nconst security = websec();\napp.use(security);\napp.post("/login", h);`;
+    const [f] = only("SL002", code);
+    expect(f).toMatchObject({ severity: "info" });
+    expect(f?.message).toContain("global limit");
+    expect(f?.fix?.isPreferred).toBeUndefined(); // a focused, safe fix: preferred, in Fix all
+    expect(fixed(f, code)).toContain(`app.post("/login", security.authLimiter(), h);`);
+  });
+
+  it("uses the static helper after an inline app.use(websec())", () => {
+    const code = `import { websec } from "websec-kit";\nconst app = express();\napp.use(websec());\napp.post("/signup", h);`;
+    const [f] = only("SL002", code);
+    expect(f?.severity).toBe("info");
+    expect(fixed(f, code)).toContain(`app.post("/signup", websec.authLimiter(), h);`);
+  });
+
+  it("treats a websec stack registered after the route as no limiter at all", () => {
+    const code = `const { websec } = require("websec-kit");\nconst app = express();\napp.post("/login", h);\napp.use(websec());`;
+    expect(only("SL002", code)[0]?.severity).toBe("error");
+  });
+
+  it("marks the 'add websec-kit and authLimiter' fix as a behaviour change", () => {
+    const code = `const app = express();\napp.use(helmet());\napp.post("/login", h);`;
+    expect(only("SL002", code)[0]?.fix).toMatchObject({
+      isPreferred: false,
+      excludeFromFixAll: true,
+    });
+  });
+
+  it("reports info for a router whose only cover is the app's websec stack", () => {
+    const code = `const { websec } = require("websec-kit");\nconst app = express();\nconst auth = express.Router();\nauth.post("/login", h);\napp.use(websec());\napp.use("/auth", auth);`;
+    expect(only("SL002", code)[0]?.severity).toBe("info");
+  });
+
   it("honours extra auth route names from settings", () => {
     const code = `const app = express();\napp.use(helmet());\napp.post("/magic-link", h);`;
     expect(only("SL002", code)).toEqual([]);

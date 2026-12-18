@@ -2,6 +2,7 @@ import type { NodePath } from "@babel/traverse";
 import * as t from "@babel/types";
 import type { ExpressObject, ScanContext } from "../context.js";
 import {
+  BEHAVIOUR_CHANGE,
   declarationStatement,
   freeName,
   insertLinesAfter,
@@ -63,6 +64,7 @@ export function websecSetupFix(
         title: `Use the websec-kit stack on ${app.name}`,
         edits: [insertLinesAfter(ctx, after.node, [`${indent}${app.name}.use(${name});`])],
         needsImport: WEBSEC,
+        ...BEHAVIOUR_CHANGE,
       },
     };
   }
@@ -83,6 +85,9 @@ export function websecSetupFix(
         ),
       ],
       needsImport: WEBSEC,
+      // Turning on websec changes behaviour (CSRF, CORS allow-list, global rate limit,
+      // required secrets), so it is never the default choice and never part of "Fix all".
+      ...BEHAVIOUR_CHANGE,
     },
   };
 }
@@ -110,13 +115,23 @@ tricks the user into clicking the hidden button (clickjacking).
 \`\`\`js
 const { websec } = require("websec-kit");
 const app = express();
-const security = websec(); // headers, CORS, rate limits, CSRF, input checks
+const security = websec({
+  cors: { origins: process.env.CORS_ORIGINS?.split(",") ?? [] },
+});
 app.use(security);
 \`\`\`
 
-The Quick Fix adds exactly this. Note that websec-kit turns on CSRF protection and a CORS
-allow-list by default, and in production it needs \`SESSION_SECRET\`, \`CSRF_SECRET\` and
-\`JWT_SECRET\` (32+ characters each). \`app.use(helmet())\` alone also silences this rule.`,
+The Quick Fix inserts this starter config with TODO comments. Review it before shipping,
+because websec-kit changes how the app behaves:
+
+- **CSRF protection is on:** browser clients must send a token (from \`security.csrfRoute()\`)
+  in the \`x-csrf-token\` header on POST/PUT/PATCH/DELETE.
+- **CORS is an allow-list:** only origins listed in \`CORS_ORIGINS\` may call the API from a browser.
+- **Secrets are required in production:** \`SESSION_SECRET\`, \`CSRF_SECRET\` and \`JWT_SECRET\`
+  (32+ characters each), or \`websec()\` throws at startup.
+
+For that reason this fix is not applied by "Fix all". \`app.use(helmet())\` alone also
+silences this rule.`,
 
   check(ctx) {
     const reports: RuleReport[] = [];

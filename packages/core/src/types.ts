@@ -30,6 +30,13 @@ export interface Fix {
   edits: TextEdit[];
   /** Name of an npm package the fixed code imports (e.g. "websec-kit"). */
   needsImport?: string;
+  /**
+   * False when the fix changes how the app behaves (e.g. turns on CSRF), so editors don't
+   * present it as the obvious choice. Defaults to true.
+   */
+  isPreferred?: boolean;
+  /** True when "Fix all" must skip this fix; the user has to apply it deliberately. */
+  excludeFromFixAll?: boolean;
 }
 
 export interface Finding {

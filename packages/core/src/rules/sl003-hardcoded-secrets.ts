@@ -185,11 +185,16 @@ history.
 **Example attack:** a leaked \`JWT_SECRET = "supersecret"\` lets an attacker sign
 \`{ "id": 1, "role": "admin" }\` and send it as a valid token.
 
-**Fix:** read it from the environment and keep the value in an untracked \`.env\` file:
+**Fix:** read it from the environment, and fail fast at startup if it is missing, so the app
+never runs with an empty secret:
 
 \`\`\`js
+if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is not set");
 const jwtSecret = process.env.JWT_SECRET;
 \`\`\`
+
+In TypeScript the check also narrows \`process.env.JWT_SECRET\` from \`string | undefined\` to
+\`string\`, so no \`!\` is needed. Keep the value in an untracked \`.env\` file:
 
 \`\`\`bash
 # .env  (add .env to .gitignore; commit a .env.example without real values)

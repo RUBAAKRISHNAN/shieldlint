@@ -1,7 +1,7 @@
 import type { NodePath } from "@babel/traverse";
 import * as t from "@babel/types";
 import type { Route, ScanContext } from "../context.js";
-import { insertAt, WEBSEC } from "../fixes/edits.js";
+import { BEHAVIOUR_CHANGE, insertAt, websecCallee, WEBSEC } from "../fixes/edits.js";
 import type { Fix, Rule, RuleReport, Severity, TextEdit } from "../types.js";
 import {
   isRateLimiter,
@@ -34,40 +34,67 @@ export function isAuthRoute(route: Route, extra: string[] = []): boolean {
   return !SAFE_METHODS.has(route.method) && LOGIN_WORDS.some((w) => hasWord(p, w));
 }
 
-function limits(ctx: ScanContext, args: NodePath<t.Node>[]): boolean {
-  // websec() includes a global rate limiter, so it counts as "a rate limiter".
-  return args.some((a) => {
+/**
+ * How well a set of middleware limits requests:
+ *   "dedicated" - a real limiter: express-rate-limit, security.authLimiter(), ...
+ *   "global"    - only the websec() stack, whose global limit is 100 requests / 15 min per IP
+ *   "none"
+ */
+type Coverage = "dedicated" | "global" | "none";
+
+function coverageOf(ctx: ScanContext, args: NodePath<t.Node>[]): Coverage {
+  let best: Coverage = "none";
+  for (const a of args) {
     const info = ctx.describe(a);
-    return isRateLimiter(info) || isWebsecStack(info);
-  });
+    if (isRateLimiter(info)) return "dedicated";
+    if (isWebsecStack(info)) best = "global";
+  }
+  return best;
+}
+
+function strongest(levels: Coverage[]): Coverage {
+  return levels.includes("dedicated") ? "dedicated" : levels.includes("global") ? "global" : "none";
+}
+
+function weakest(levels: Coverage[]): Coverage {
+  return levels.includes("none") ? "none" : levels.includes("global") ? "global" : "dedicated";
 }
 
 /**
- * Is any limiter in front of this route? Checks, in order:
+ * What limits this route? Looks at, in order:
  *  - the route's own middleware arguments: app.post("/login", limiter, handler)
  *  - app/router-level middleware registered earlier: app.use(limiter)
  *  - for a router, where it is mounted in this file: app.use("/auth", limiter, authRouter)
  * Returns "unknown" when the router is mounted in another file (we can't see that file).
  */
-function isLimited(ctx: ScanContext, route: Route): boolean | "unknown" {
-  if (limits(ctx, route.args.slice(0, -1))) return true;
-  if (middlewareBefore(ctx, route).some((m) => limits(ctx, m.args))) return true;
+function coverage(ctx: ScanContext, route: Route): Coverage | "unknown" {
+  const own = strongest([
+    coverageOf(ctx, route.args.slice(0, -1)),
+    ...middlewareBefore(ctx, route).map((m) => coverageOf(ctx, m.args)),
+  ]);
+  if (own === "dedicated") return own;
 
   const target = ctx.isApp(route.target);
-  if (target?.kind === "app" && !target.inferred) return false;
+  if (target?.kind === "app" && !target.inferred) return own;
   const mounts = mountsOf(ctx, route.target);
-  if (mounts.length === 0) return "unknown";
-  return mounts.every(
-    ({ use, before }) =>
-      limits(ctx, before) ||
-      ctx.middleware.some(
-        (m) =>
-          m.target === use.target &&
-          m.start < use.start &&
-          mountCovers(m.mountPath, use.mountPath) &&
-          limits(ctx, m.args),
-      ),
+  if (mounts.length === 0) return own === "global" ? own : "unknown";
+  // Every place the router is mounted must be covered; take the weakest mount.
+  const viaMounts = weakest(
+    mounts.map(({ use, before }) =>
+      strongest([
+        coverageOf(ctx, before),
+        ...ctx.middleware
+          .filter(
+            (m) =>
+              m.target === use.target &&
+              m.start < use.start &&
+              mountCovers(m.mountPath, use.mountPath),
+          )
+          .map((m) => coverageOf(ctx, m.args)),
+      ]),
+    ),
   );
+  return strongest([own, viaMounts]);
 }
 
 /** Find a websec stack variable visible from the route: `const security = websec()`. */
@@ -89,8 +116,8 @@ function limiterEdit(ctx: ScanContext, route: Route, limiterCall: string): TextE
   return insertAt(ctx.toRange(first.node).start, `${limiterCall}, `);
 }
 
-function buildFix(ctx: ScanContext, route: Route): Fix | null {
-  // 1. A websec stack already exists: use its authLimiter().
+function buildFix(ctx: ScanContext, route: Route, cov: Coverage | "unknown"): Fix | null {
+  // 1. A websec stack variable exists: use its authLimiter(). Safe and focused.
   const existing = securityVarFor(ctx, route);
   if (existing) {
     const edit = limiterEdit(ctx, route, `${existing}.authLimiter()`);
@@ -98,7 +125,22 @@ function buildFix(ctx: ScanContext, route: Route): Fix | null {
       ? { title: `Add ${existing}.authLimiter() to this route`, edits: [edit], needsImport: WEBSEC }
       : null;
   }
-  // 2. The app is created in this file: add websec-kit to it, then its authLimiter().
+  // 2. Covered by an inline `app.use(websec())` that already ran (it is registered before the
+  //    route), so the static helper is safe: websec.authLimiter() uses the latest websec() call.
+  if (cov === "global") {
+    const websec = websecCallee(ctx);
+    if (!websec || websec.edits.length > 0) return null;
+    const edit = limiterEdit(ctx, route, `${websec.callee}.authLimiter()`);
+    return edit
+      ? {
+          title: `Add ${websec.callee}.authLimiter() to this route`,
+          edits: [edit],
+          needsImport: WEBSEC,
+        }
+      : null;
+  }
+  // 3. The app is created in this file: add websec-kit to it, then its authLimiter().
+  //    This turns on the whole websec stack, so it is not preferred and not part of "Fix all".
   const target = ctx.isApp(route.target);
   if (target?.kind === "app" && !target.inferred) {
     const setup = websecSetupFix(ctx, target);
@@ -108,9 +150,10 @@ function buildFix(ctx: ScanContext, route: Route): Fix | null {
       title: "Add websec-kit and its auth rate limiter to this route",
       edits: [...setup.fix.edits, edit],
       needsImport: WEBSEC,
+      ...BEHAVIOUR_CHANGE,
     };
   }
-  // 3. A router file with no websec instance in sight: `websec.authLimiter()` would throw if this
+  // 4. A router file with no websec instance in sight: `websec.authLimiter()` would throw if this
   //    file loads before websec() runs, so we don't guess; the suggestion explains what to do.
   return null;
 }
@@ -141,24 +184,32 @@ app.post("/login", security.authLimiter(), loginHandler); // 5 attempts / 15 min
 \`\`\`
 
 \`authLimiter()\` shares one counter across every route that uses it, so 5 attempts means 5
-across login, signup and reset. Any \`express-rate-limit\` limiter also silences this rule.`,
+across login, signup and reset. Any \`express-rate-limit\` limiter also silences this rule.
+
+A route covered only by \`app.use(security)\` is reported as **info**: websec's global limit
+(100 requests per 15 minutes per IP) still allows hundreds of password guesses an hour.`,
 
   check(ctx) {
     const reports: RuleReport[] = [];
     const extra = ctx.options.extraAuthRoutes ?? [];
     for (const route of ctx.routes) {
       if (!isAuthRoute(route, extra)) continue;
-      const limited = isLimited(ctx, route);
-      if (limited === true) continue;
+      const cov = coverage(ctx, route);
+      if (cov === "dedicated") continue;
+      const label = `${route.method.toUpperCase()} ${route.path}`;
       // A router mounted in another file may get its limiter there: say so, and shout less.
-      const severity: Severity | undefined = limited === "unknown" ? "warning" : undefined;
-      const fix = buildFix(ctx, route);
+      // Only websec's global limit (100 / 15 min) is a real limit, but a weak one for logins: info.
+      const severity: Severity | undefined =
+        cov === "unknown" ? "warning" : cov === "global" ? "info" : undefined;
+      const fix = buildFix(ctx, route, cov);
       reports.push({
         node: route.pathNode?.node ?? route.call.node,
         message:
-          limited === "unknown"
-            ? `Auth route ${route.method.toUpperCase()} ${route.path} has no rate limiter here (check where "${route.target}" is mounted).`
-            : `Auth route ${route.method.toUpperCase()} ${route.path} has no rate limiter: passwords and codes can be brute-forced.`,
+          cov === "unknown"
+            ? `Auth route ${label} has no rate limiter here (check where "${route.target}" is mounted).`
+            : cov === "global"
+              ? `Auth route ${label} is only covered by websec-kit's global limit (100 requests / 15 min): add authLimiter() (5 attempts / 15 min).`
+              : `Auth route ${label} has no rate limiter: passwords and codes can be brute-forced.`,
         ...(severity ? { severity } : {}),
         ...(fix ? { fix } : {}),
         suggestion: `// Where you create the app:\nconst security = websec();\napp.use(security);\nmodule.exports.security = security;\n\n// In this file:\n${route.target}.${route.method}("${route.path}", security.authLimiter(), handler);`,

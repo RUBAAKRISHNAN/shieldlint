@@ -107,12 +107,9 @@ export function declarationStatement(
 }
 
 /**
- * Lines that set up websec-kit on an app, inserted right after `const app = express();`:
- *
- *   // websec-kit: security headers, CORS, rate limiting, CSRF and input checks.
- *   // In production it needs SESSION_SECRET, CSRF_SECRET and JWT_SECRET (32+ chars each).
- *   const security = websec();
- *   app.use(security);
+ * Lines that set up websec-kit on an app, inserted right after `const app = express();`.
+ * A starter config rather than a bare `websec()`: CORS origins come from an env var, and TODO
+ * comments explain the two defaults that change how an existing app behaves.
  */
 export function websecSetupLines(
   indent: string,
@@ -122,8 +119,19 @@ export function websecSetupLines(
 ): string[] {
   return [
     `${indent}// websec-kit: security headers, CORS, rate limiting, CSRF and input checks.`,
-    `${indent}// In production it needs SESSION_SECRET, CSRF_SECRET and JWT_SECRET (32+ chars each).`,
-    `${indent}const ${securityName} = ${callee}();`,
+    `${indent}// TODO: CSRF protection is on. Browser clients must fetch a token (mount`,
+    `${indent}//       ${app}.get("/csrf-token", ${securityName}.csrfRoute())) and send it in the`,
+    `${indent}//       x-csrf-token header on POST/PUT/PATCH/DELETE requests.`,
+    `${indent}// TODO: in production set SESSION_SECRET, CSRF_SECRET and JWT_SECRET (32+ random`,
+    `${indent}//       characters each), or websec() throws at startup.`,
+    `${indent}// TODO: set CORS_ORIGINS to your frontend origins, comma-separated`,
+    `${indent}//       (e.g. https://app.example.com). Empty = no cross-origin requests allowed.`,
+    `${indent}const ${securityName} = ${callee}({`,
+    `${indent}  cors: { origins: process.env.CORS_ORIGINS?.split(",") ?? [] },`,
+    `${indent}});`,
     `${indent}${app}.use(${securityName});`,
   ];
 }
+
+/** Fix flags for anything that turns on the websec stack: it changes app behaviour. */
+export const BEHAVIOUR_CHANGE = { isPreferred: false, excludeFromFixAll: true } as const;
