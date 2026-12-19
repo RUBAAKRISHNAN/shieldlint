@@ -9,22 +9,23 @@ same scanner.
 
 - **In VS Code:** squiggles while you type, an explanation on hover, and one-click fixes. It works
   offline and never uploads your code.
-- **On the web:** paste or upload a file, get a grade from A to F, and share the report with a link.
+- **On the web:** paste or upload a file at
+  [getshieldlint.vercel.app](https://getshieldlint.vercel.app), get a grade from A to F, apply fixes,
+  and share the report with a link.
 
 ## Install
 
-The extension isn't on the Marketplace yet. Build it and install the file (needs Node.js 22 or newer):
+In VS Code, open Extensions (`Ctrl+Shift+X`), search for **ShieldLint** and click Install, or run:
 
 ```sh
-git clone https://github.com/RUBAAKRISHNAN/shieldlint.git
-cd shieldlint
-npm install
-npm run package
-code --install-extension packages/vscode/shieldlint-0.1.0.vsix
+code --install-extension rubaakrishnan.shieldlint
 ```
 
+It is on the
+[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=rubaakrishnan.shieldlint).
+
 Then open an Express file in VS Code. Commands and settings are described in the
-[extension's README](packages/vscode/README.md). To run the website, follow the READMEs of the
+[extension's README](packages/vscode/README.md). To run the website yourself, follow the READMEs of the
 [API](apps/api/README.md) and the [web app](apps/web/README.md).
 
 ## Rules
@@ -104,6 +105,7 @@ npm test                    # unit and API tests
 npm run test:integration    # extension tests in a real VS Code
 npm run lint && npm run typecheck
 npm run bench               # scan time for a 1,000-line file; the median must be under 100 ms
+npm run package             # build the .vsix (needs Node.js 22 or newer)
 npm run build && npm run dogfood    # ShieldLint scans its own API
 ```
 
