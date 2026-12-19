@@ -79,7 +79,6 @@ app.use((err, req, res, next) => {
 `;
     const result = fixAll(code, { filename: "a.js" });
     expect(result.fixed.map((f) => f.ruleId).sort()).toEqual([
-      "SL003",
       "SL010",
       "SL011",
       "SL012",
@@ -94,14 +93,14 @@ app.use(helmet());
 app.get("/", (req, res) => { res.cookie("a", "b", { httpOnly: true, secure: true, sameSite: "lax" }); res.end(); });
 app.use(express.json({ limit: "100kb" }));
 app.use(cors({ origin: true, credentials: true }));
-const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET = "abcd1234efgh";
 const check = (t) => jwt.verify(t, JWT_SECRET, { algorithms: ["HS256"] });
 app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).send("Internal server error");
 });
 `);
-    expect(ids(result.code)).toEqual(["SL009"]);
+    expect(ids(result.code)).toEqual(["SL009", "SL003"]);
   });
 
   it("applies fixes that conflict in separate rounds (one options object, two cookies)", () => {
@@ -114,9 +113,15 @@ app.use((err, req, res, next) => {
   });
 
   it("respects suppressions and disabled rules", () => {
-    const code = `// shieldlint-disable-next-line SL003\nconst apiKey = "abcd1234efgh";\nconst password = "hunter2hunter2";`;
+    const code = `exports.a = (req, res) => {\n  // shieldlint-disable-next-line SL011\n  res.cookie("a", "1");\n  res.cookie("b", "2");\n};`;
     expect(fixAll(code).fixed).toHaveLength(1);
-    expect(fixAll(code, { rules: { SL003: false } })).toEqual({ code, fixed: [] });
+    expect(fixAll(code, { rules: { SL011: false } })).toEqual({ code, fixed: [] });
+  });
+
+  it("never touches secrets: they are fixed one at a time", () => {
+    const code = `const apiKey = "abcd1234efgh";\nconst jwtSecret = process.env.JWT_SECRET || "abcd1234efgh";`;
+    expect(scan(code).map((f) => f.fix?.excludeFromFixAll)).toEqual([true, true]);
+    expect(fixAll(code)).toEqual({ code, fixed: [] });
   });
 
   it("gives parseable code with nothing left to fix on every vulnerable fixture", () => {

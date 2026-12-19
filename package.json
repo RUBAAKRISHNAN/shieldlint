@@ -16,6 +16,7 @@
     "test": "npm run test --workspaces --if-present",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
+    "bench": "npm run bench -w shieldlint",
     "test:integration": "npm run test:integration -w shieldlint"
   },
   "devDependencies": {

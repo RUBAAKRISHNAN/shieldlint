@@ -21,8 +21,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "coverage": "vitest run --coverage",
-    "bench": "vitest run --config vitest.bench.config.ts"
+    "coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@babel/parser": "^8.1.8",

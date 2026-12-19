@@ -160,10 +160,17 @@ function isTestFile(filename: string | undefined): boolean {
   return !!filename && /(\.(test|spec)\.[cm]?[jt]sx?$|[\\/]__tests__[\\/])/.test(filename);
 }
 
+/**
+ * Never part of "Fix all": the edit deletes the secret's value from the file, and the app stops
+ * working until the variable is set. One deliberate click per secret.
+ */
+const ONE_BY_ONE = { excludeFromFixAll: true } as const;
+
 function envFix(ctx: ScanContext, node: t.Node, env: string): Fix {
   return {
     title: `Read the secret from ${env} (and add it to your .env file)`,
     edits: [replaceNode(ctx, node, env)],
+    ...ONE_BY_ONE,
   };
 }
 
@@ -232,6 +239,7 @@ If the secret was ever committed, **rotate it**: treat the old value as public.`
           fix: {
             title: `Remove the hard-coded fallback (require ${fallback.env})`,
             edits: [replaceNode(ctx, value, fallback.env)],
+            ...ONE_BY_ONE,
           },
         });
         continue;

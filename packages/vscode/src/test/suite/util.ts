@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-const FIXTURES = path.resolve(__dirname, "../../../test-fixtures");
+export const FIXTURES = path.resolve(__dirname, "../../../test-fixtures");
 
 export async function waitFor<T>(
   fn: () => T | undefined,

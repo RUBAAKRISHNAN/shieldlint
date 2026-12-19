@@ -9,7 +9,7 @@ import type { ShieldLintApi } from "../../extension.js";
 import { INSTALL_COMMAND, installWebsecKit, type InstallUi } from "../../installWebsecKit.js";
 import { reportHtml } from "../../report.js";
 import type { WorkspaceSummary } from "../../workspaceScan.js";
-import { codeActions, open, ruleOf, shieldlint, waitFor } from "./util.js";
+import { codeActions, FIXTURES, open, ruleOf, shieldlint, waitFor } from "./util.js";
 
 /** Change settings for one test and put the old values back afterwards. */
 async function withSettings(values: Record<string, unknown>, run: () => Promise<void>) {
@@ -51,7 +51,7 @@ describe("ShieldLint phase 4", () => {
   const FIXABLE = [
     `const app = express();`,
     `app.use(helmet());`,
-    `const apiKey = "abcd1234efgh5678";`,
+    `app.use(express.json());`,
     `app.get("/", (req, res) => {`,
     `  res.cookie("a", "b");`,
     `  res.end();`,
@@ -116,7 +116,7 @@ describe("ShieldLint phase 4", () => {
       "comment above the line, same indentation",
     );
     await waitFor(() => (rulesIn(uri).includes("SL011") ? undefined : true), "SL011 hidden");
-    assert.ok(rulesIn(uri).includes("SL003"), "other findings stay");
+    assert.ok(rulesIn(uri).includes("SL015"), "other findings stay");
   });
 
   describe("Fix All", () => {
@@ -141,7 +141,7 @@ describe("ShieldLint phase 4", () => {
       const editor = await open("vulnerable.js");
       await vscode.commands.executeCommand("shieldlint.fixAll");
       const text = editor.document.getText();
-      assert.match(text, /process\.env\.JWT_SECRET/);
+      assert.match(text, /s3cr3t-jwt-key-123/, "secrets are fixed one at a time");
       assert.match(text, /limit: "100kb"/);
       assert.doesNotMatch(text, /websec/);
     });
@@ -153,11 +153,11 @@ describe("ShieldLint phase 4", () => {
         editor.edit((b) => b.insert(new vscode.Position(0, 0), "// x\n"));
       await touch();
       await doc.save();
-      assert.match(doc.getText(), /abcd1234efgh5678/);
+      assert.doesNotMatch(doc.getText(), /limit/);
       await withSettings({ fixAllOnSave: true }, async () => {
         await touch();
         await doc.save();
-        assert.match(await fs.readFile(doc.fileName, "utf8"), /process\.env\.API_KEY/);
+        assert.match(await fs.readFile(doc.fileName, "utf8"), /limit: "100kb"/);
         assert.equal(doc.isDirty, false);
       });
     });
@@ -181,6 +181,30 @@ describe("ShieldLint phase 4", () => {
       const editor = await open("vulnerable.js");
       await waitFor(() => api.scanner.resultFor(editor.document), "live scan");
       await waitFor(listed, "no duplicates while open");
+    });
+
+    it("covers every JS/TS extension, but not node_modules, dist or build", async () => {
+      const dir = path.join(FIXTURES, "tmp-scan");
+      const code = "exports.run = (req, res) => eval(req.query.x);\n";
+      const wanted = ["a.js", "b.mjs", "c.cjs", "d.jsx", "e.ts", "f.tsx"];
+      const ignored = ["node_modules/x.js", "dist/x.js", "pkg/build/x.js", "g.d.ts", "h.min.js"];
+      try {
+        for (const f of [...wanted, ...ignored]) {
+          await fs.mkdir(path.dirname(path.join(dir, f)), { recursive: true });
+          await fs.writeFile(path.join(dir, f), code);
+        }
+        const summary = await vscode.commands.executeCommand<WorkspaceSummary>(
+          "shieldlint.scanWorkspace",
+        );
+        const found = summary.files.map((f) => f.uri.path).filter((p) => p.includes("/tmp-scan/"));
+        assert.deepEqual(
+          found.map((p) => path.basename(p)),
+          wanted,
+        );
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+      await vscode.commands.executeCommand("shieldlint.scanWorkspace"); // for the tests below
     });
 
     it("shows the report in a webview", async () => {

@@ -1,5 +1,6 @@
 /**
- * `ShieldLint: Scan Workspace`: scan every .js/.ts file outside node_modules.
+ * `ShieldLint: Scan Workspace`: scan every JavaScript and TypeScript file, except in
+ * node_modules and in the output folders dist and build.
  *
  * Open documents already have live diagnostics from the Scanner. This class keeps the findings of
  * files that are *not* open in a second diagnostic collection and hands a file over when it is
@@ -11,8 +12,8 @@ import { toDiagnostic } from "./diagnostics.js";
 import { isScannable, MAX_LENGTH } from "./scanner.js";
 import { scanOptionsFor } from "./settings.js";
 
-const INCLUDE = "**/*.{js,ts}";
-const EXCLUDE = "**/node_modules/**";
+const INCLUDE = "**/*.{js,mjs,cjs,jsx,ts,tsx}";
+const EXCLUDE = "**/{node_modules,dist,build}/**";
 
 export interface FileFindings {
   uri: vscode.Uri;
@@ -61,7 +62,7 @@ export class WorkspaceScanner implements vscode.Disposable {
     token: vscode.CancellationToken,
   ): Promise<WorkspaceSummary> {
     const uris = (await vscode.workspace.findFiles(INCLUDE, EXCLUDE, undefined, token)).filter(
-      (u) => !/(\.d\.ts|\.min\.js)$/.test(u.path),
+      (u) => !/(\.d\.ts|\.min\.[cm]?js)$/.test(u.path),
     );
     uris.sort((a, b) => (a.path < b.path ? -1 : 1));
 

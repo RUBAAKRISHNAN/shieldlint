@@ -70,7 +70,7 @@
           "default": false,
           "scope": "resource",
           "order": 0,
-          "markdownDescription": "Apply all safe ShieldLint fixes when you save a file yourself (not on auto-save). Fixes that change how your app behaves, such as adding websec-kit, are never included."
+          "markdownDescription": "Apply all safe ShieldLint fixes when you save a file yourself (not on auto-save). Fixes that change how your app behaves, such as adding websec-kit or moving a secret to `.env`, are never included."
         },
         "shieldlint.extraAuthRoutes": {
           "type": "array",
@@ -299,6 +299,7 @@
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "bench": "node esbuild.mjs --production && node bench/scan.mjs",
     "test:integration": "node esbuild.mjs --tests && node out/test/runTest.js",
     "vscode:prepublish": "node esbuild.mjs --production"
   },

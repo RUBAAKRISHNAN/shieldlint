@@ -1,7 +1,7 @@
 /**
  * "Fix all auto-fixable ShieldLint issues": as a command, as the `source.fixAll.shieldlint`
  * code action, and on save when the user turned that on. Fixes that change how the app behaves
- * (adding the websec stack, a placeholder CORS list) are never part of it.
+ * (adding the websec stack, a placeholder CORS list, moving a secret to .env) are never part of it.
  */
 import * as vscode from "vscode";
 import { diffEdits, fixAll } from "@shieldlint/core";
