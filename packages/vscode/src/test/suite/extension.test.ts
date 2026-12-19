@@ -10,7 +10,7 @@ describe("ShieldLint extension", () => {
   let api: ShieldLintApi;
 
   before(async () => {
-    const ext = vscode.extensions.getExtension<ShieldLintApi>("shieldlint.shieldlint");
+    const ext = vscode.extensions.getExtension<ShieldLintApi>("rubaakrishnan.shieldlint");
     assert.ok(ext, "extension is installed");
     await open("vulnerable.js");
     api = await ext.activate();

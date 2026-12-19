@@ -31,7 +31,7 @@ describe("ShieldLint phase 4", () => {
   let tmp: string;
 
   before(async () => {
-    const ext = vscode.extensions.getExtension<ShieldLintApi>("shieldlint.shieldlint");
+    const ext = vscode.extensions.getExtension<ShieldLintApi>("rubaakrishnan.shieldlint");
     assert.ok(ext);
     api = await ext.activate();
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), "shieldlint-"));
@@ -61,7 +61,7 @@ describe("ShieldLint phase 4", () => {
 
   describe("settings", () => {
     it("has a setting for every rule", () => {
-      const properties = vscode.extensions.getExtension("shieldlint.shieldlint")?.packageJSON
+      const properties = vscode.extensions.getExtension("rubaakrishnan.shieldlint")?.packageJSON
         .contributes.configuration.properties as Record<string, { description?: string }>;
       for (const r of listRules()) {
         const description = properties[`shieldlint.rules.${r.id}`]?.description;
