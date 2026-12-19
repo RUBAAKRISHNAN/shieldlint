@@ -2,7 +2,7 @@
   "name": "shieldlint",
   "displayName": "ShieldLint: Express Security Linter",
   "description": "Catch security bugs in Express.js code while you type: squiggles, explanations and one-click fixes.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "rubaakrishnan",
   "license": "MIT",
   "icon": "media/icon.png",

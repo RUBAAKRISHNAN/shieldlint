@@ -17,7 +17,7 @@
 | SL001 | No security headers middleware                       | warning | Quick Fix                       |
 | SL002 | Login, signup, reset or OTP route without rate limit | error   | Quick Fix                       |
 | SL003 | Hard-coded secret                                    | error   | Quick Fix                       |
-| SL004 | SQL injection                                        | error   | Example code                    |
+| SL004 | SQL injection                                        | error   | Quick Fix (PostgreSQL or MySQL) |
 | SL005 | NoSQL injection                                      | error   | Example code                    |
 | SL006 | Request data run as code (`eval`, `new Function`)    | error   | Example code                    |
 | SL007 | Command injection                                    | error   | Example code                    |

@@ -2,6 +2,12 @@
 
 Notable changes to ShieldLint. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.1.1 (2026-12-19)
+
+- New Quick Fixes for SQL injection (SL004): move the values out of the query and into a
+  placeholder, for PostgreSQL (`$1`) or MySQL (`?`). They are offered for simple queries; for the
+  others the hover still shows an example.
+
 ## 0.1.0 (2026-12-19)
 
 First version.
