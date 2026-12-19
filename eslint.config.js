@@ -8,6 +8,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/dist/**",
       "**/out/**",
+      "**/generated/**",
       "**/coverage/**",
       "**/test/fixtures/**",
       "**/.vscode-test/**",

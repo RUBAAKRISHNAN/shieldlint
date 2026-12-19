@@ -1,0 +1,23 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// The connection URL is in prisma.config.ts (CLI) and src/reportStore.ts (app).
+datasource db {
+  provider = "postgresql"
+}
+
+model Report {
+  // cuid2, not cuid: share links must not be guessable, and cuid v1 is built from a timestamp
+  // and a counter.
+  id        String   @id @default(cuid(2))
+  /// SHA-256 of the scanned code.
+  codeHash  String
+  /// Only set when the user ticked "save code with report".
+  code      String?
+  /// See StoredFindings in src/reports.ts.
+  findings  Json
+  score     Int
+  createdAt DateTime @default(now())
+}

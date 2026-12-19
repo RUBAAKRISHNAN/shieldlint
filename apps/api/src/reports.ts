@@ -1,0 +1,76 @@
+/** Turning a scan result into what is stored, and a stored report back into what is sent. */
+import { createHash } from "node:crypto";
+import { DOCS_BASE_URL, listRules, type Finding, type SeverityCounts } from "@shieldlint/core";
+import type { ScanResult } from "./scanPool.js";
+
+/** Explanations are the same for every finding of a rule, so they are added back on reading. */
+type StoredFinding = Omit<Finding, "explanation" | "docsUrl">;
+
+/** The JSON in Report.findings. */
+export interface StoredFindings {
+  counts: SeverityCounts;
+  incomplete: boolean;
+  items: StoredFinding[];
+}
+
+export interface NewReport {
+  codeHash: string;
+  code: string | null;
+  findings: StoredFindings;
+  score: number;
+}
+
+export interface SavedReport extends NewReport {
+  id: string;
+  createdAt: Date;
+}
+
+/** The database behind the API. Tests use an in-memory version of this. */
+export interface ReportStore {
+  create(report: NewReport): Promise<{ id: string; createdAt: Date }>;
+  find(id: string): Promise<SavedReport | null>;
+}
+
+/**
+ * PostgreSQL's JSON can't hold NUL characters or half surrogate pairs, but code can contain them
+ * as escapes ("\u0000" in a route path) that end up in a message.
+ */
+function storable<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value), (_key, v: unknown) =>
+    typeof v === "string" ? v.replace(/\0|\p{Surrogate}/gu, "\uFFFD") : v,
+  ) as T;
+}
+
+export function toNewReport(code: string, result: ScanResult, saveCode: boolean): NewReport {
+  const items = result.findings.map((f): StoredFinding => {
+    const { explanation: _e, docsUrl: _d, fix, ...rest } = f;
+    // A fix can quote the code (moving a middleware copies it), so it is only kept with consent.
+    return saveCode && fix ? { ...rest, fix } : rest;
+  });
+  return {
+    codeHash: createHash("sha256").update(code).digest("hex"),
+    code: saveCode ? code : null,
+    findings: storable({ counts: result.counts, incomplete: result.incomplete, items }),
+    score: result.score,
+  };
+}
+
+const explanations = new Map(listRules().map((r) => [r.id, r.explanation]));
+
+export function toResponse(report: SavedReport): object {
+  const { counts, incomplete, items } = report.findings;
+  return {
+    id: report.id,
+    createdAt: report.createdAt.toISOString(),
+    codeHash: report.codeHash,
+    code: report.code,
+    score: report.score,
+    counts,
+    incomplete,
+    findings: items.map((f) => ({
+      ...f,
+      explanation: explanations.get(f.ruleId) ?? "",
+      docsUrl: `${DOCS_BASE_URL}/${f.ruleId}`,
+    })),
+  };
+}

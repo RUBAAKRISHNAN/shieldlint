@@ -2,6 +2,7 @@ node_modules
 dist
 out
 coverage
+generated
 package-lock.json
 packages/core/test/fixtures
 packages/vscode/sample

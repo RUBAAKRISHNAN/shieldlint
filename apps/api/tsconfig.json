@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Read @shieldlint/core from its TypeScript source, so checking types needs no build.
+    "customConditions": ["source"],
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["src", "test", "prisma.config.ts"]
+}
