@@ -1,5 +1,7 @@
 // Bundles the extension (and, with --tests, the integration tests) into CommonJS for VS Code.
 // @shieldlint/core is bundled from its TypeScript source via the "source" export condition.
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import * as esbuild from "esbuild";
 
 const production = process.argv.includes("--production");
@@ -38,5 +40,25 @@ if (tests) {
 if (watch) {
   for (const b of builds) await (await esbuild.context(b)).watch();
 } else {
-  await Promise.all(builds.map((b) => esbuild.build(b)));
+  const [extension] = await Promise.all(builds.map((b) => esbuild.build({ ...b, metafile: true })));
+  if (production) writeThirdPartyLicenses(extension.metafile);
+}
+
+/** The bundle contains other people's code; their licenses ask for the license text to come along. */
+function writeThirdPartyLicenses(metafile) {
+  const folders = new Set();
+  for (const input of Object.keys(metafile.inputs)) {
+    const folder = /^.*node_modules\/(?:@[^/]+\/)?[^/]+/.exec(input)?.[0];
+    if (folder) folders.add(folder);
+  }
+  const texts = [...folders].sort().map((folder) => {
+    const { name, version, license } = JSON.parse(
+      readFileSync(path.join(folder, "package.json"), "utf8"),
+    );
+    const file = readdirSync(folder).find((f) => /^licen[sc]e/i.test(f));
+    if (!file) throw new Error(`${name} has no license file`);
+    const text = readFileSync(path.join(folder, file), "utf8").trim();
+    return `${name} ${version} (${license})\n\n${text}\n`;
+  });
+  writeFileSync("dist/THIRD_PARTY_LICENSES.txt", texts.join(`\n${"-".repeat(80)}\n\n`));
 }

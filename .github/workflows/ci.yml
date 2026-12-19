@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# These jobs only read the code.
+permissions:
+  contents: read
+
+# A new push to the same branch replaces the run that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: shieldlint
+          POSTGRES_DB: shieldlint_test
+          # A throwaway database that only this run can reach, so it needs no password.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U shieldlint -d shieldlint_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://shieldlint@localhost:5432/shieldlint_test
+      # Turns on the API tests that need a real database.
+      TEST_DATABASE_URL: postgresql://shieldlint@localhost:5432/shieldlint_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Create the database tables
+        run: npm run db:migrate -w @shieldlint/api
+      - run: npm test
+      - name: Core test coverage (at least 85%)
+        run: npm run coverage -w @shieldlint/core
+      - run: npm run build
+      - name: ShieldLint scans its own API
+        run: npm run dogfood
+      - name: Benchmark (fails above a 200 ms median)
+        run: npm run bench
+      - name: Package the extension
+        run: npm run package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shieldlint-vsix
+          path: packages/vscode/*.vsix
+          if-no-files-found: error
+
+  extension:
+    name: Extension tests in VS Code
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # VS Code needs a screen; xvfb is a virtual one.
+      - run: xvfb-run -a npm run test:integration

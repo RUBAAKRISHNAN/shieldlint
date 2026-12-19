@@ -5,6 +5,20 @@
   "version": "0.1.0",
   "publisher": "shieldlint",
   "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0b5d4e",
+    "theme": "dark"
+  },
+  "homepage": "https://github.com/RUBAAKRISHNAN/shieldlint#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RUBAAKRISHNAN/shieldlint.git",
+    "directory": "packages/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/RUBAAKRISHNAN/shieldlint/issues"
+  },
   "private": true,
   "engines": {
     "vscode": "^1.90.0"
@@ -17,7 +31,8 @@
     "express",
     "security",
     "owasp",
-    "lint"
+    "lint",
+    "nodejs"
   ],
   "activationEvents": [
     "onLanguage:javascript",
@@ -301,13 +316,15 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "bench": "node esbuild.mjs --production && node bench/scan.mjs",
     "test:integration": "node esbuild.mjs --tests && node out/test/runTest.js",
-    "vscode:prepublish": "node esbuild.mjs --production"
+    "vscode:prepublish": "node esbuild.mjs --production",
+    "package": "vsce package --no-dependencies --baseImagesUrl https://github.com/RUBAAKRISHNAN/shieldlint/raw/HEAD/packages/vscode --baseContentUrl https://github.com/RUBAAKRISHNAN/shieldlint/blob/HEAD/packages/vscode"
   },
   "devDependencies": {
     "@shieldlint/core": "*",
     "@types/mocha": "^10.0.10",
     "@types/vscode": "^1.90.0",
     "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "mocha": "^12.0.3"
   }

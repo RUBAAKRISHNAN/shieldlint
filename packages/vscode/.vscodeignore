@@ -1,9 +1,13 @@
 src/**
 out/**
+bench/**
 test-fixtures/**
 sample/**
 .vscode-test/**
+node_modules/**
 **/*.map
+**/*.vsix
 tsconfig.json
 esbuild.mjs
-node_modules/**
+# The README on the Marketplace loads the GIF from GitHub.
+media/demo.gif
