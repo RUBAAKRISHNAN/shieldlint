@@ -28,6 +28,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ["apps/web/public/**/*.js"],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
     // The scanner engine must stay fully typed.
     files: ["packages/core/src/**/*.ts"],
     rules: { "@typescript-eslint/no-explicit-any": "error" },
