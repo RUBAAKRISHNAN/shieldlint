@@ -16,7 +16,7 @@ export { suppressLineEdit } from "./suppress.js";
 export type { FixAllResult } from "./fixes/fixAll.js";
 
 /** Base URL of the rule docs on the web app; each finding links to `${DOCS_BASE_URL}/SL001`. */
-export const DOCS_BASE_URL = "https://shieldlint.dev/rules";
+export const DOCS_BASE_URL = "https://getshieldlint.vercel.app/rules";
 
 export function listRules(): ReadonlyArray<Omit<Rule, "check">> {
   return allRules.map(({ check: _check, ...meta }) => meta);

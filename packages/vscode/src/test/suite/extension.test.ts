@@ -37,7 +37,7 @@ describe("ShieldLint extension", () => {
     assert.equal(sl004.severity, vscode.DiagnosticSeverity.Error);
     assert.equal(sl004.range.start.line, 9);
     const code = sl004.code as { target: vscode.Uri };
-    assert.equal(code.target.toString(), "https://shieldlint.dev/rules/SL004");
+    assert.equal(code.target.toString(), "https://getshieldlint.vercel.app/rules/SL004");
   });
 
   it("reports nothing for the safe file", async () => {
