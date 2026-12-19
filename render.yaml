@@ -5,7 +5,6 @@ services:
     name: shieldlint-api
     runtime: node
     plan: free
-    region: ohio # next to the Neon database; it cannot be changed later
     branch: main
     # A push is deployed only after GitHub Actions passed.
     autoDeployTrigger: checksPass
@@ -18,8 +17,10 @@ services:
         sync: false # secret: Render asks for it, it is never in the repository
       - key: WEB_ORIGINS
         value: https://getshieldlint.vercel.app
+      # Requests pass Cloudflare and two proxies of Render. With a lower number the rate limiter sees
+      # a proxy instead of the visitor, and all visitors share one limit.
       - key: TRUST_PROXY
-        value: "1"
+        value: "3"
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
