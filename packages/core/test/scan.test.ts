@@ -51,6 +51,11 @@ describe("scan()", () => {
     expect(scan(code, { rules: { TEST1: { severity: "info" } } }, [everyRoute])).toHaveLength(2);
   });
 
+  it("still reports findings when a name is declared twice (half-edited file)", () => {
+    const twice = `const a = 1;\nconst a = 2;\nconst apiKey = "abcd1234efgh";`;
+    expect(scan(twice).map((f) => f.ruleId)).toEqual(["SL003"]);
+  });
+
   it("survives a crashing rule", () => {
     expect(scan(code, {}, [crashing, everyRoute])).toHaveLength(2);
   });

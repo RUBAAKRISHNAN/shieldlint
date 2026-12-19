@@ -1,12 +1,17 @@
-import { ScanContext } from "./context.js";
+import { allowDuplicateDeclarations, ScanContext } from "./context.js";
+import { runFixAll, type FixAllResult } from "./fixes/fixAll.js";
 import { parseCode } from "./parser.js";
 import { rules as allRules } from "./rules/index.js";
+import { applySuppressions } from "./suppress.js";
 import type { Finding, Rule, RuleConfig, ScanOptions, Severity } from "./types.js";
 
 export * from "./types.js";
 export { ScanContext } from "./context.js";
 export { parseCode } from "./parser.js";
 export { applyEdits, offsetAt } from "./fixes/apply.js";
+export { diffEdits } from "./fixes/diff.js";
+export { suppressLineEdit } from "./suppress.js";
+export type { FixAllResult } from "./fixes/fixAll.js";
 
 /** Base URL of the rule docs on the web app; each finding links to `${DOCS_BASE_URL}/SL001`. */
 export const DOCS_BASE_URL = "https://shieldlint.dev/rules";
@@ -41,7 +46,7 @@ export function scan(code: string, options: ScanOptions = {}, rules: Rule[] = al
 
   let ctx: ScanContext;
   try {
-    ctx = new ScanContext(code, parsed, options);
+    ctx = allowDuplicateDeclarations(() => new ScanContext(code, parsed, options));
   } catch {
     return [];
   }
@@ -71,8 +76,20 @@ export function scan(code: string, options: ScanOptions = {}, rules: Rule[] = al
       findings.push(finding);
     }
   }
-  return findings.sort(
+  return applySuppressions(findings, parsed.ast.comments).sort(
     (a, b) =>
       a.range.start.line - b.range.start.line || a.range.start.column - b.range.start.column,
   );
+}
+
+/**
+ * Fix everything that is safe to fix in bulk. Fixes that change how the app behaves
+ * (`excludeFromFixAll`) are skipped, and so are suppressed findings and disabled rules.
+ */
+export function fixAll(
+  code: string,
+  options: ScanOptions = {},
+  rules: Rule[] = allRules,
+): FixAllResult {
+  return runFixAll(code, (c) => scan(c, options, rules));
 }
