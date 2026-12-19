@@ -1,7 +1,14 @@
 /** Turning a scan result into what is stored, and a stored report back into what is sent. */
 import { createHash } from "node:crypto";
-import { DOCS_BASE_URL, listRules, type Finding, type SeverityCounts } from "@shieldlint/core";
-import type { ScanResult } from "./scanPool.js";
+import {
+  DOCS_BASE_URL,
+  gradeOf,
+  listRules,
+  maskSecrets,
+  type Finding,
+  type SeverityCounts,
+} from "@shieldlint/core";
+import type { ScanOutput } from "./scanPool.js";
 
 /** Explanations are the same for every finding of a rule, so they are added back on reading. */
 type StoredFinding = Omit<Finding, "explanation" | "docsUrl">;
@@ -41,11 +48,23 @@ function storable<T>(value: T): T {
   ) as T;
 }
 
-export function toNewReport(code: string, result: ScanResult, saveCode: boolean): NewReport {
+export function toNewReport(
+  code: string,
+  { result, secrets }: ScanOutput,
+  wantsCode: boolean,
+): NewReport {
+  // A report is a public link. Code with a secret in it is never stored, whatever was asked.
+  const saveCode = wantsCode && secrets.length === 0;
   const items = result.findings.map((f): StoredFinding => {
-    const { explanation: _e, docsUrl: _d, fix, ...rest } = f;
+    const { explanation: _e, docsUrl: _d, fix, suggestion, ...rest } = f;
+    // Messages quote short pieces of code, such as a cookie name, and those can be a secret.
+    rest.message = maskSecrets(rest.message, secrets);
     // A fix can quote the code (moving a middleware copies it), so it is only kept with consent.
-    return saveCode && fix ? { ...rest, fix } : rest;
+    return {
+      ...rest,
+      ...(suggestion ? { suggestion: maskSecrets(suggestion, secrets) } : {}),
+      ...(saveCode && fix ? { fix } : {}),
+    };
   });
   return {
     codeHash: createHash("sha256").update(code).digest("hex"),
@@ -65,6 +84,7 @@ export function toResponse(report: SavedReport): object {
     codeHash: report.codeHash,
     code: report.code,
     score: report.score,
+    grade: gradeOf(report.score),
     counts,
     incomplete,
     findings: items.map((f) => ({

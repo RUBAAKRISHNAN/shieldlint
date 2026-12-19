@@ -3,7 +3,14 @@
  * Node runs this file directly in development, so only use types that can simply be erased.
  */
 import { parentPort } from "node:worker_threads";
-import { countBySeverity, parseCode, scan, scoreOf } from "@shieldlint/core";
+import {
+  countBySeverity,
+  findSecretValues,
+  gradeOf,
+  parseCode,
+  scan,
+  scoreOf,
+} from "@shieldlint/core";
 import type { ScanJob, ScanOutcome } from "./scanPool.js";
 
 /** A crafted file can have 10,000+ findings (25 MB as JSON). Nobody reads that many. */
@@ -15,15 +22,19 @@ function run({ code, filename }: ScanJob): ScanOutcome {
   // this isn't JavaScript, and "no findings, score 100" would be a lie.
   if (!parsed || (parsed.recovered && parsed.ast.program.body.length === 0)) return { ok: false };
   const all = scan(code, { filename });
-  const counts = countBySeverity(all);
+  const score = scoreOf(all);
+  const secrets = findSecretValues(code, filename);
   return {
     ok: true,
     result: {
-      score: scoreOf(counts),
-      counts,
+      score,
+      grade: gradeOf(score),
+      counts: countBySeverity(all),
       incomplete: parsed.recovered || parsed.errors.length > 0,
+      hasSecrets: secrets.length > 0,
       findings: all.slice(0, MAX_FINDINGS),
     },
+    secrets,
   };
 }
 

@@ -31,7 +31,7 @@ const SECRET_LAST_TWO = new Set([
 ]);
 
 /** Well-known key formats, found anywhere (even in a string with no telling name). */
-const KEY_PATTERNS: { label: string; env: string; re: RegExp }[] = [
+export const KEY_PATTERNS: { label: string; env: string; re: RegExp }[] = [
   { label: "AWS access key id", env: "AWS_ACCESS_KEY_ID", re: /\b(AKIA|ASIA)[0-9A-Z]{16}\b/ },
   {
     label: "Stripe secret key",
@@ -83,7 +83,7 @@ function toEnvName(parts: string[]): string {
   return /^[0-9]/.test(name) ? `_${name}` : name || "SECRET";
 }
 
-function stringValue(node: t.Node | null | undefined): string | null {
+export function stringValue(node: t.Node | null | undefined): string | null {
   if (t.isStringLiteral(node)) return node.value;
   if (t.isTemplateLiteral(node) && node.expressions.length === 0) {
     return node.quasis.map((q) => q.value.cooked ?? "").join("");

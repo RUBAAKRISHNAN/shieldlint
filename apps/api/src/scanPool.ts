@@ -7,7 +7,7 @@
  * scan that takes too long can be stopped from outside by terminating its thread.
  */
 import { Worker } from "node:worker_threads";
-import type { Finding, SeverityCounts } from "@shieldlint/core";
+import type { Finding, Grade, SeverityCounts } from "@shieldlint/core";
 
 export interface ScanJob {
   code: string;
@@ -16,16 +16,26 @@ export interface ScanJob {
 
 export interface ScanResult {
   score: number;
+  grade: Grade;
   /** Counts of all findings, even when `findings` was cut off. */
   counts: SeverityCounts;
   /** True when the code has syntax errors, so problems may have been missed. */
   incomplete: boolean;
+  /** True when the code contains a hard-coded secret; such code is never saved. */
+  hasSecrets: boolean;
   findings: Finding[];
 }
 
-export type ScanOutcome = { ok: true; result: ScanResult } | { ok: false };
+export interface ScanOutput {
+  /** Safe to send to the person who submitted the code. */
+  result: ScanResult;
+  /** The secret values themselves. Only for masking them; never send, store or log this. */
+  secrets: string[];
+}
 
-export type ScanService = (job: ScanJob) => Promise<ScanResult>;
+export type ScanOutcome = ({ ok: true } & ScanOutput) | { ok: false };
+
+export type ScanService = (job: ScanJob) => Promise<ScanOutput>;
 
 /** `status` and `expose` are what websec-kit's error handler uses to build the response. */
 export class ScanError extends Error {
@@ -49,7 +59,7 @@ export interface ScanPoolOptions {
 
 interface Task {
   job: ScanJob;
-  resolve: (r: ScanResult) => void;
+  resolve: (r: ScanOutput) => void;
   reject: (e: Error) => void;
 }
 
@@ -127,7 +137,7 @@ export class ScanPool {
     worker.once("message", (outcome: ScanOutcome) =>
       finish(true, () =>
         outcome.ok
-          ? task.resolve(outcome.result)
+          ? task.resolve({ result: outcome.result, secrets: outcome.secrets })
           : task.reject(
               new ScanError(422, "This doesn't look like valid JavaScript or TypeScript."),
             ),

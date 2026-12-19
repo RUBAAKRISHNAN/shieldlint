@@ -32,13 +32,20 @@ export interface AppOptions {
   webOrigins: string[];
   trustProxy?: number;
   logLevel?: "info" | "silent";
+  /** Where logs go; standard output by default. Tests use it to read the log. */
+  logger?: NonNullable<WebsecUserConfig["logging"]>["logger"];
 }
 
 function securityConfig(options: AppOptions): WebsecUserConfig {
   return {
     cors: { origins: options.webOrigins, methods: ["GET", "POST"] },
     trustProxy: options.trustProxy ? options.trustProxy : false,
-    logging: { level: options.logLevel ?? "info" },
+    // Request logs hold method, URL, status and time. websec-kit doesn't log bodies, so submitted
+    // code stays out of the log; a test checks this.
+    logging: {
+      level: options.logLevel ?? "info",
+      ...(options.logger ? { logger: options.logger } : {}),
+    },
     // The hosting platform polls the health check; that must not use up anybody's limit.
     rateLimit: { global: { skip: (req) => req.url === "/api/health" } },
     // 200 KB of code grows when it is written as JSON: every quote and line break is escaped.
@@ -68,15 +75,18 @@ export function createApp(options: AppOptions): Express {
   });
 
   app.post("/api/scan", security.validate({ body: scanBody }), async (req, res) => {
-    res.json(await scan(req.body as z.infer<typeof scanBody>));
+    const { result } = await scan(req.body as z.infer<typeof scanBody>);
+    res.json(result);
   });
 
   // The server scans the code itself instead of accepting findings from the client. Otherwise
   // anybody could publish a made-up report under our name.
   app.post("/api/reports", security.validate({ body: reportBody }), async (req, res) => {
     const { saveCode, ...job } = req.body as z.infer<typeof reportBody>;
-    const { id } = await store.create(toNewReport(job.code, await scan(job), saveCode));
-    res.status(201).json({ id });
+    const report = toNewReport(job.code, await scan(job), saveCode);
+    const { id } = await store.create(report);
+    // codeSaved is false, although the user asked for it, when the code contains a secret.
+    res.status(201).json({ id, codeSaved: report.code !== null });
   });
 
   app.get(

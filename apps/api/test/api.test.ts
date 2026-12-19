@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { listRules, scan as coreScan } from "@shieldlint/core";
+import { pino } from "pino";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { ReportStore, SavedReport } from "../src/reports.js";
+import { withoutDetails } from "../src/reportStore.js";
 import { ScanPool, type ScanError } from "../src/scanPool.js";
 
 const ORIGIN = "https://web.example";
@@ -47,9 +49,12 @@ describe("POST /api/scan", () => {
     expect(res.body.findings.map((f: { ruleId: string }) => f.ruleId)).toContain("SL004");
     expect(res.body).toMatchObject({
       score: 80,
+      grade: "B",
       counts: { error: 1, warning: 1, info: 0 },
       incomplete: false,
+      hasSecrets: false,
     });
+    expect(res.body.secrets).toBeUndefined();
   });
 
   it("uses the file name to pick the language", async () => {
@@ -104,7 +109,7 @@ describe("POST /api/scan", () => {
     const res = await request(app).post("/api/scan").send({ code }).expect(200);
     expect(res.body.findings).toHaveLength(500);
     expect(res.body.counts.error).toBe(700);
-    expect(res.body.score).toBe(0);
+    expect(res.body.score).toBe(75); // one rule: 15 + at most 10 for repeats
   });
 });
 
@@ -115,7 +120,7 @@ describe("scan pool", () => {
       for (let i = 0; i < 20; i++) {
         const code = i % 3 === 0 ? "def f(x):" : "eval(a)";
         const outcome = await small.scan({ code }).then(
-          (r) => r.score,
+          (r) => r.result.score,
           (e: ScanError) => e.status,
         );
         expect(outcome).toBe(i % 3 === 0 ? 422 : 100);
@@ -157,7 +162,7 @@ describe("scan pool", () => {
 describe("reports", () => {
   it("saves a report without the code and returns it by id", async () => {
     const post = await request(app).post("/api/reports").send({ code: VULNERABLE }).expect(201);
-    expect(Object.keys(post.body)).toEqual(["id"]);
+    expect(post.body).toEqual({ id: expect.any(String), codeSaved: false });
 
     const saved = JSON.stringify(store.rows);
     expect(store.rows[0]?.code).toBeNull();
@@ -165,7 +170,13 @@ describe("reports", () => {
     expect(saved).not.toContain("app.use(helmet())"); // the SL010 fix quotes this line
 
     const { body } = await request(app).get(`/api/reports/${post.body.id}`).expect(200);
-    expect(body).toMatchObject({ id: post.body.id, score: 80, code: null, incomplete: false });
+    expect(body).toMatchObject({
+      id: post.body.id,
+      score: 80,
+      grade: "B",
+      code: null,
+      incomplete: false,
+    });
     expect(body.codeHash).toMatch(/^[0-9a-f]{64}$/);
     expect(body.findings).toEqual(
       coreScan(VULNERABLE).map(({ fix: _fix, ...f }) => JSON.parse(JSON.stringify(f))),
@@ -180,6 +191,26 @@ describe("reports", () => {
     const { body } = await request(app).get(`/api/reports/${post.body.id}`).expect(200);
     expect(body.code).toBe(VULNERABLE);
     expect(body.findings).toEqual(JSON.parse(JSON.stringify(coreScan(VULNERABLE))));
+  });
+
+  it("never saves code that contains a secret, and masks the secret in the findings", async () => {
+    // The disable comment hides the warning, but must not be a way around this.
+    const code = `// shieldlint-disable-next-line SL003
+const apiKey = "abcd1234efgh";
+const dbPassword = "hunter2";
+app.get("/", (req, res) => { res.cookie("abcd1234efgh", "x"); res.cookie("hunter2", "y"); });`;
+    const scanned = await request(app).post("/api/scan").send({ code }).expect(200);
+    expect(scanned.body.hasSecrets).toBe(true);
+
+    const post = await request(app).post("/api/reports").send({ code, saveCode: true }).expect(201);
+    expect(post.body.codeSaved).toBe(false);
+    const { text, body } = await request(app).get(`/api/reports/${post.body.id}`).expect(200);
+    expect(body.code).toBeNull();
+    for (const stored of [text, JSON.stringify(store.rows)]) {
+      expect(stored).not.toContain("abcd1234efgh");
+      expect(stored).not.toContain("hunter2");
+      expect(stored).toContain("abcd****");
+    }
   });
 
   it("ignores findings and scores sent by the client", async () => {
@@ -256,6 +287,36 @@ describe("protection by websec-kit", () => {
         findings.map((f) => `${file}:${f.range.start.line + 1} ${f.ruleId} ${f.message}`),
       ).toEqual([]);
     }
+  });
+});
+
+describe("logging", () => {
+  it("never writes submitted code to the log", async () => {
+    let log = "";
+    const logger = pino({ level: "trace" }, { write: (line: string) => (log += line) });
+    const marker = "my_private_marker";
+    const code = `const ${marker} = 1;\nconst apiKey = "${marker}";`;
+    const strictStore = { ...store, create: () => withoutDetails(new Error(code)) as never };
+    for (const s of [store, strictStore]) {
+      const logged = createApp({ scan: pool.scan, store: s, webOrigins: [ORIGIN], logger });
+      const post = (path: string, body: object): request.Test =>
+        request(logged).post(path).send(body);
+      await post("/api/scan", { code }).expect(200);
+      await post("/api/scan", { code: `def ${marker}(x):` }).expect(422);
+      await post("/api/scan", { code, filename: `../${marker}` }).expect(400);
+      await post("/api/scan", { code, filename: 5, [marker]: marker }).expect(400);
+      await post("/api/reports", { code, saveCode: true }).expect(s === store ? 201 : 500);
+      // Node's JSON error message quotes the text it could not read.
+      await request(logged)
+        .post("/api/scan")
+        .set("Content-Type", "application/json")
+        .send(`{"code": ${marker}`)
+        .expect(400);
+      await post("/api/scan", { code: marker.repeat(40_000) }).expect(413);
+    }
+    expect(log).toContain("/api/reports"); // the log does work
+    expect(log).toContain("Database error");
+    expect(log).not.toContain(marker);
   });
 });
 

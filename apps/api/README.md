@@ -5,8 +5,8 @@ reports in PostgreSQL. `websec-kit` adds security headers, the CORS allow-list a
 
 | Route                  | Body                             | Answer                                                        |
 | ---------------------- | -------------------------------- | ------------------------------------------------------------- |
-| `POST /api/scan`       | `{ code, filename? }`            | `{ score, counts, incomplete, findings }`                     |
-| `POST /api/reports`    | `{ code, filename?, saveCode? }` | `201 { id }`                                                  |
+| `POST /api/scan`       | `{ code, filename? }`            | `{ score, grade, counts, incomplete, hasSecrets, findings }`  |
+| `POST /api/reports`    | `{ code, filename?, saveCode? }` | `201 { id, codeSaved }`                                       |
 | `GET /api/reports/:id` |                                  | the scan answer plus `id`, `createdAt`, `codeHash`, `code`    |
 | `GET /api/rules`       |                                  | `{ rules }` with id, name, severity, description, explanation |
 | `GET /api/health`      |                                  | `{ ok: true }`, for the hosting platform                      |
@@ -16,8 +16,12 @@ reports in PostgreSQL. `websec-kit` adds security headers, the CORS allow-list a
 - `code` is stored only with `saveCode: true`. Otherwise it is `null`, and the findings are stored
   without their edits, because edits can quote the code. Messages are kept; they can name short
   pieces of it, such as a variable or a route path.
+- Code with a hard-coded secret (SL003) is never stored, even with `saveCode: true`; the report is
+  still saved. Secret values in stored messages are masked (`abcd****`).
+- Submitted code is never written to the log.
 - At most 500 findings are returned; `counts` covers all of them.
-- The score starts at 100 and loses 15 per error, 5 per warning and 1 per info.
+- The score starts at 100. Each rule costs 15 (error), 5 (warning) or 1 (info) once; every repeat of
+  the same rule costs 2 more, at most 10 per rule. Grades: A 90+, B 75+, C 60+, D 40+, F below 40.
 - Scans run in worker threads and are stopped after 5 seconds, so one crafted file can't block the
   API.
 

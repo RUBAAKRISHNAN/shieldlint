@@ -24,12 +24,17 @@ describe.skipIf(!url)("PostgreSQL", () => {
   afterAll(() => Promise.all([store.close(), pool.close()]));
 
   it("saves and loads a report", async () => {
-    const code = `// ${randomUUID()} é 😀\nconst apiKey = "abcd1234efgh";\n`;
+    const code = `// ${randomUUID()} é 😀\nexports.a = (req, res) => { res.cookie("a", "b"); };\n`;
     const post = await request(app).post("/api/reports").send({ code, saveCode: true });
     expect(post.status).toBe(201);
     const { body } = await request(app).get(`/api/reports/${post.body.id}`).expect(200);
-    expect(body).toMatchObject({ code, score: 85, counts: { error: 1, warning: 0, info: 0 } });
-    expect(body.findings[0]).toMatchObject({ ruleId: "SL003", fix: { excludeFromFixAll: true } });
+    expect(body).toMatchObject({
+      code,
+      score: 95,
+      grade: "A",
+      counts: { error: 0, warning: 1, info: 0 },
+    });
+    expect(body.findings[0]).toMatchObject({ ruleId: "SL011", fix: { title: expect.any(String) } });
     expect(Date.now() - Date.parse(body.createdAt)).toBeLessThan(60_000);
   });
 
