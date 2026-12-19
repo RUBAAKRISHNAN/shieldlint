@@ -9,7 +9,7 @@ import type { ShieldLintApi } from "../../extension.js";
 import { INSTALL_COMMAND, installWebsecKit, type InstallUi } from "../../installWebsecKit.js";
 import { reportHtml } from "../../report.js";
 import type { WorkspaceSummary } from "../../workspaceScan.js";
-import { codeActions, FIXTURES, open, ruleOf, shieldlint, waitFor } from "./util.js";
+import { codeActions, FIXTURES, open, quickFix, ruleOf, shieldlint, waitFor } from "./util.js";
 
 /** Change settings for one test and put the old values back afterwards. */
 async function withSettings(values: Record<string, unknown>, run: () => Promise<void>) {
@@ -105,9 +105,7 @@ describe("ShieldLint phase 4", () => {
     const uri = editor.document.uri;
     const sl011 = shieldlint(uri).find((d) => ruleOf(d) === "SL011");
     assert.ok(sl011);
-    const actions = await codeActions(uri, sl011.range, vscode.CodeActionKind.QuickFix);
-    const disable = actions.find((a) => a.title === "Disable SL011 for this line");
-    assert.ok(disable?.edit, actions.map((a) => a.title).join(" | "));
+    const disable = await quickFix(uri, sl011.range, "Disable SL011 for this line");
     assert.notEqual(disable.isPreferred, true);
     assert.ok(await vscode.workspace.applyEdit(disable.edit));
     assert.equal(

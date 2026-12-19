@@ -47,6 +47,26 @@ export async function codeActions(
   }
 }
 
+/**
+ * The Quick Fix whose title contains `title`. It can appear a moment after the diagnostic: VS Code
+ * builds the lightbulb from its own copy of the diagnostics, which the extension host sends over.
+ */
+export async function quickFix(
+  uri: vscode.Uri,
+  range: vscode.Range,
+  title: string,
+): Promise<vscode.CodeAction & { edit: vscode.WorkspaceEdit }> {
+  const start = Date.now();
+  for (;;) {
+    const actions = await codeActions(uri, range, vscode.CodeActionKind.QuickFix);
+    const action = actions.find((a) => a.title.includes(title));
+    if (action?.edit) return Object.assign(action, { edit: action.edit });
+    if (Date.now() - start > 10_000)
+      throw new Error(`No "${title}" among: ${actions.map((a) => a.title).join(" | ")}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 /** Open a fixture by name, or any file by absolute path. */
 export async function open(name: string): Promise<vscode.TextEditor> {
   const doc = await vscode.workspace.openTextDocument(path.resolve(FIXTURES, name));

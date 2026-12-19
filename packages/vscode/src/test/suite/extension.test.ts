@@ -1,7 +1,7 @@
 import * as assert from "node:assert/strict";
 import * as vscode from "vscode";
 import type { ShieldLintApi } from "../../extension.js";
-import { codeActions, open, ruleOf, shieldlint, waitFor } from "./util.js";
+import { codeActions, open, quickFix, ruleOf, shieldlint, waitFor } from "./util.js";
 
 const quickFixes = (uri: vscode.Uri, range: vscode.Range): Promise<vscode.CodeAction[]> =>
   codeActions(uri, range, vscode.CodeActionKind.QuickFix);
@@ -68,9 +68,7 @@ describe("ShieldLint extension", () => {
     const uri = editor.document.uri;
     await waitFor(() => api.scanner.resultFor(editor.document), "fresh scan");
     const sl003 = await waitFor(() => shieldlint(uri).find((d) => ruleOf(d) === "SL003"), "SL003");
-    const actions = await quickFixes(uri, sl003.range);
-    const fix = actions.find((a) => a.title.includes("process.env.JWT_SECRET"));
-    assert.ok(fix?.edit, `quick fix offered (got: ${actions.map((a) => a.title).join(", ")})`);
+    const fix = await quickFix(uri, sl003.range, "process.env.JWT_SECRET");
     assert.equal(fix.isPreferred, true);
     assert.ok(await vscode.workspace.applyEdit(fix.edit));
     assert.match(editor.document.lineAt(6).text, /process\.env\.JWT_SECRET/);
@@ -96,9 +94,7 @@ describe("ShieldLint extension", () => {
     // Wait for a scan of the *current* version: quick fixes are only offered for fresh results.
     await waitFor(() => api.scanner.resultFor(editor.document), "fresh scan");
     const sl002 = await waitFor(() => shieldlint(uri).find((d) => ruleOf(d) === "SL002"), "SL002");
-    const actions = await quickFixes(uri, sl002.range);
-    const setup = actions.find((a) => a.title.startsWith("Add websec-kit"));
-    assert.ok(setup, `websec setup fix offered (got: ${actions.map((a) => a.title).join(" | ")})`);
+    const setup = await quickFix(uri, sl002.range, "Add websec-kit");
     assert.notEqual(setup.isPreferred, true);
   });
 
