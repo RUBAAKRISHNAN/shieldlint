@@ -1,4 +1,4 @@
-import type { Finding, Severity } from "@shieldlint/core";
+import type { Finding, Fix, Severity } from "@shieldlint/core";
 import { useId } from "react";
 import { Link } from "react-router";
 import { previewFix } from "../fixPreview.js";
@@ -19,9 +19,11 @@ interface Props {
   onOpen: (index: number | null) => void;
   /** All findings, when the list was cut off. */
   total: number;
+  /** Puts a fix in the editor. Left out where the code can't be changed. */
+  onApply?: ((fix: Fix) => void) | undefined;
 }
 
-export function FindingsList({ findings, code, open, onOpen, total }: Props) {
+export function FindingsList({ findings, code, open, onOpen, total, onApply }: Props) {
   const id = useId();
   const lines = code?.split(/\r?\n/);
   return (
@@ -54,6 +56,7 @@ export function FindingsList({ findings, code, open, onOpen, total }: Props) {
                     finding={f}
                     code={code}
                     line={lines?.[f.range.start.line]?.trim()}
+                    onApply={onApply}
                   />
                 </div>
               )}
@@ -74,11 +77,14 @@ function FindingDetails({
   finding: f,
   code,
   line,
+  onApply,
 }: {
   finding: Finding;
   code: string | null;
   line: string | undefined;
+  onApply: Props["onApply"];
 }) {
+  const { fix } = f;
   return (
     <>
       {line && (
@@ -87,12 +93,12 @@ function FindingDetails({
         </pre>
       )}
       <Markdown>{splitExplanation(f.explanation).body}</Markdown>
-      {f.fix && code !== null && (
+      {fix && code !== null && (
         <section>
           <h4 className="font-semibold">Fix for your code</h4>
-          <p className="text-muted mb-2 text-sm">{f.fix.title}</p>
+          <p className="text-muted mb-2 text-sm">{fix.title}</p>
           <div className="code-block space-y-3" tabIndex={0}>
-            {previewFix(code, f.fix.edits).map((c) => (
+            {previewFix(code, fix.edits).map((c) => (
               <div key={c.line}>
                 <p className="text-muted">Line {c.line}</p>
                 {c.removed.map((l, i) => (
@@ -108,6 +114,11 @@ function FindingDetails({
               </div>
             ))}
           </div>
+          {onApply && (
+            <button type="button" className="btn mt-3" onClick={() => onApply(fix)}>
+              Apply fix
+            </button>
+          )}
         </section>
       )}
       {f.suggestion && (

@@ -53,6 +53,7 @@ beforeEach(() => {
     "/api/rules": () => ({ body: { rules: listRules() } }),
   };
   vi.stubGlobal("scrollTo", vi.fn());
+  Element.prototype.scrollIntoView = vi.fn(); // jsdom has no layout
   vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
     calls.push({ path, body });
@@ -111,6 +112,48 @@ describe("scanning", () => {
     expect(finding.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByText('+ app.use(express.json({ limit: "100kb" }));')).toBeTruthy();
     expect(screen.getByRole("link", { name: "Read about rule SL015" })).toBeTruthy();
+  });
+
+  it("applies a fix, scans again and says what it did", async () => {
+    const user = await scanExample();
+    await user.click(button(/SL004/));
+    expect(screen.queryByRole("button", { name: "Apply fix" })).toBeNull(); // only an example
+    await user.click(button(/SL015/));
+    await user.click(button("Apply fix"));
+
+    await screen.findByText(/Fix applied: Add/);
+    const { value } = await editor();
+    expect(value).toContain('app.use(express.json({ limit: "100kb" }));');
+    expect(calls.map((c) => c.body.code)).toEqual([EXAMPLE, value]);
+    expect(screen.queryByRole("button", { name: /SL015/ })).toBeNull();
+    expect(screen.getByText(`Score: ${scoreOf(scan(value))} out of 100`)).toBeTruthy();
+    expect(screen.queryByText(/You changed the code/)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Results" }));
+  });
+
+  it("offers no fix for code that has changed since the scan", async () => {
+    const user = await scanExample();
+    await user.click(button(/SL015/));
+    expect(button("Apply fix")).toBeTruthy();
+    await user.type(await editor(), "x");
+    expect(screen.queryByRole("button", { name: "Apply fix" })).toBeNull();
+  });
+
+  it("can apply every fix in the example, one after the other", async () => {
+    const user = await scanExample();
+    for (let left = 20; left > 0; left--) {
+      const [next] = scan((await editor()).value).filter((f) => f.fix);
+      if (!next) break;
+      const before = calls.length;
+      const finding = screen.getAllByRole("button", { name: new RegExp(next.ruleId) })[0]!;
+      await user.click(finding);
+      await user.click(button("Apply fix"));
+      await waitFor(() => expect(calls.length).toBe(before + 1));
+      await waitFor(() =>
+        expect(screen.getByText(/Fix applied/).textContent).toContain(next.fix!.title),
+      );
+    }
+    expect(scan((await editor()).value).filter((f) => f.fix)).toEqual([]);
   });
 
   it("says when the results no longer fit the code", async () => {
@@ -256,6 +299,9 @@ describe("a shared report", () => {
     expect(box.readOnly).toBe(true);
     await user.click(button(/SL008/));
     expect(box.dataset.activeLine).toBe("17");
+    await user.click(button(/SL015/));
+    expect(screen.getByText("Fix for your code")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply fix" })).toBeNull();
   });
 
   it("says so when the report doesn't exist or can't be loaded", async () => {

@@ -3,12 +3,12 @@
 Paste or upload an Express file, scan it, and share the report. Built with React, Vite, Tailwind CSS
 and the Monaco editor. Scans run in the [API](../api/README.md).
 
-| Page         | What it shows                                                            |
-| ------------ | ------------------------------------------------------------------------ |
-| `/`          | Editor, score and grade, findings with explanation and fix, share button |
-| `/r/:id`     | A shared report. The code is there only if it was saved with the report  |
-| `/rules`     | All rules                                                                |
-| `/rules/:id` | One rule: what is wrong, why, an example attack, the fix                 |
+| Page         | What it shows                                                                     |
+| ------------ | --------------------------------------------------------------------------------- |
+| `/`          | Editor, score and grade, findings with explanation and fix to apply, share button |
+| `/r/:id`     | A shared report. The code is there only if it was saved with the report           |
+| `/rules`     | All rules                                                                         |
+| `/rules/:id` | One rule: what is wrong, why, an example attack, the fix                          |
 
 ## Run it locally
 

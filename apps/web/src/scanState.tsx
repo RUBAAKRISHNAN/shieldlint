@@ -13,6 +13,8 @@ interface ScanState {
   editCode(code: string): void;
   fail(message: string): void;
   scan(): Promise<void>;
+  /** Put a fixed version in the editor and scan it. */
+  applyFix(code: string): Promise<void>;
 }
 
 const Context = createContext<ScanState | null>(null);
@@ -42,26 +44,32 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       // An emptied editor is a new start: forget the uploaded file's name as well.
       editCode: (code) => (code === "" ? replace({ code }) : setSource((s) => ({ ...s, code }))),
       fail: setError,
-      async scan() {
-        const { code, filename } = source;
-        if (code.trim() === "") return setError("Paste some code first.");
-        if (new Blob([code]).size > MAX_CODE_BYTES)
-          return setError("The code is larger than 200 KB. Scan one file at a time.");
-        const id = ++latest.current;
-        setScanning(true);
-        setError(null);
-        try {
-          const result = await scanCode({ code, filename });
-          if (id === latest.current) setScanned({ code, filename, result });
-        } catch (e) {
-          if (id !== latest.current) return;
-          setScanned(null);
-          setError(e instanceof ApiError ? e.message : "The scan failed.");
-        } finally {
-          if (id === latest.current) setScanning(false);
-        }
+      scan: () => run(source),
+      applyFix(code) {
+        const next = { ...source, code };
+        setSource(next);
+        return run(next);
       },
     };
+
+    async function run({ code, filename }: typeof source): Promise<void> {
+      if (code.trim() === "") return setError("Paste some code first.");
+      if (new Blob([code]).size > MAX_CODE_BYTES)
+        return setError("The code is larger than 200 KB. Scan one file at a time.");
+      const id = ++latest.current;
+      setScanning(true);
+      setError(null);
+      try {
+        const result = await scanCode({ code, filename });
+        if (id === latest.current) setScanned({ code, filename, result });
+      } catch (e) {
+        if (id !== latest.current) return;
+        setScanned(null);
+        setError(e instanceof ApiError ? e.message : "The scan failed.");
+      } finally {
+        if (id === latest.current) setScanning(false);
+      }
+    }
   }, [source, scanning, error, scanned]);
 
   return <Context value={value}>{children}</Context>;

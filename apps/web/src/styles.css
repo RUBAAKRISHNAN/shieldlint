@@ -59,7 +59,8 @@
     outline: 2px solid var(--c-accent);
     outline-offset: 2px;
   }
-  main:focus {
+  main:focus,
+  section:focus {
     outline: none;
   }
   button:not(:disabled) {
@@ -116,6 +117,11 @@
     font-size: inherit;
     overflow-wrap: normal;
   }
+}
+
+/* Monaco's popup says "No quick fixes available", because the fixes are in the list next to it. */
+.monaco-hover .hover-row.status-bar .actions > div:not(.action-container) {
+  display: none;
 }
 
 /* The line that belongs to the open finding. The tint is faint so coloured code stays readable on

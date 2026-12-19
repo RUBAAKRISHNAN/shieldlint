@@ -8,6 +8,28 @@ export interface Change {
   added: string[];
 }
 
+/**
+ * The code with a fix applied. Core has the same function, but importing it would put the whole
+ * scanner in the website; a test checks that both give the same result.
+ */
+export function applyFix(code: string, edits: TextEdit[]): string {
+  const starts = [0];
+  for (let i = code.indexOf("\n"); i !== -1; i = code.indexOf("\n", i + 1)) starts.push(i + 1);
+  const offset = (p: { line: number; column: number }): number =>
+    (starts[p.line] ?? code.length) + p.column;
+
+  // From the end backwards, so earlier offsets stay right. Reversing first keeps the order of
+  // inserts at the same place.
+  const backwards = [...edits]
+    .reverse()
+    .sort((a, b) => offset(b.range.start) - offset(a.range.start));
+  let out = code;
+  for (const { range, newText } of backwards)
+    out = out.slice(0, offset(range.start)) + newText + out.slice(offset(range.end));
+  // Keep one kind of line ending; fixes are written with \n.
+  return code.includes("\r\n") ? out.replace(/\r?\n/g, "\r\n") : out;
+}
+
 /** Show a fix as removed and added lines, one entry per place it touches. */
 export function previewFix(code: string, edits: TextEdit[]): Change[] {
   const lines = code.split(/\r?\n/);

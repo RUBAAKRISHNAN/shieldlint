@@ -1,3 +1,4 @@
+import type { Fix } from "@shieldlint/core";
 import { useRef, useState, type ChangeEvent } from "react";
 import { MAX_CODE_BYTES } from "../api.js";
 import { CodeEditor } from "../components/CodeEditor.js";
@@ -5,15 +6,21 @@ import { FindingsList } from "../components/FindingsList.js";
 import { ScoreSummary } from "../components/ScoreSummary.js";
 import { ShareReport } from "../components/ShareReport.js";
 import { EXAMPLE } from "../example.js";
+import { applyFix as withFix } from "../fixPreview.js";
 import { useScan } from "../scanState.js";
 
 const NOTHING: never[] = [];
 
 export function HomePage() {
-  const { code, filename, scanning, error, scanned, setCode, editCode, fail, scan } = useScan();
+  const { code, filename, scanning, error, scanned, setCode, editCode, fail, scan, applyFix } =
+    useScan();
   const fileInput = useRef<HTMLInputElement>(null);
   // Which finding is open, remembered together with the result it belongs to.
   const [open, setOpen] = useState<{ of: object; index: number } | null>(null);
+
+  const results = useRef<HTMLElement>(null);
+  // The fix that was applied last, and the code it led to.
+  const [applied, setApplied] = useState<{ title: string; code: string } | null>(null);
 
   // After an edit the line numbers no longer fit, so the underlines are taken away.
   const outdated = scanned !== null && scanned.code !== code;
@@ -27,6 +34,15 @@ export function HomePage() {
     if (!/\.[cm]?[jt]sx?$/i.test(file.name)) return fail("Choose a .js or .ts file.");
     if (file.size > MAX_CODE_BYTES) return fail("That file is larger than 200 KB.");
     setCode(await file.text(), file.name);
+  }
+
+  function apply(fix: Fix): void {
+    const fixed = withFix(code, fix.edits);
+    setApplied({ title: fix.title, code: fixed });
+    // The button that was clicked is about to disappear; the new score is at the top.
+    results.current?.focus({ preventScroll: true });
+    results.current?.scrollIntoView({ block: "start" });
+    void applyFix(fixed);
   }
 
   return (
@@ -89,7 +105,7 @@ export function HomePage() {
           </p>
         </section>
 
-        <section aria-label="Results" className="min-w-0">
+        <section aria-label="Results" className="min-w-0" ref={results} tabIndex={-1}>
           <p role="status" className="sr-only">
             {scanning
               ? "Scanning"
@@ -99,12 +115,18 @@ export function HomePage() {
           </p>
           {scanned ? (
             <div className="space-y-6">
-              {outdated && (
+              {outdated && !scanning && (
                 <p className="border-warning border-l-3 pl-3 text-sm">
                   You changed the code. Scan again to update these results.
                 </p>
               )}
               <ScoreSummary {...scanned.result} />
+              {applied?.code === scanned.code && !outdated && (
+                <p className="border-accent border-l-3 pl-3 text-sm">
+                  Fix applied: {applied.title}. To undo it, press Ctrl+Z (Cmd+Z on a Mac) in the
+                  editor.
+                </p>
+              )}
               {scanned.result.findings.length > 0 && (
                 <div className="border-line bg-surface overflow-hidden rounded-md border">
                   <h2 className="sr-only">Findings</h2>
@@ -114,6 +136,8 @@ export function HomePage() {
                     open={index}
                     onOpen={(i) => setOpen(i === null ? null : { of: scanned, index: i })}
                     total={Object.values(scanned.result.counts).reduce((a, b) => a + b, 0)}
+                    // The edits fit only the code that was scanned.
+                    onApply={outdated || scanning ? undefined : apply}
                   />
                 </div>
               )}

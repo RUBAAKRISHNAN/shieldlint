@@ -1,11 +1,33 @@
 import { applyEdits, scan } from "@shieldlint/core";
 import { describe, expect, it } from "vitest";
 import { EXAMPLE } from "../src/example.js";
-import { previewFix } from "../src/fixPreview.js";
+import { applyFix, previewFix } from "../src/fixPreview.js";
 
 const edit = (l1: number, c1: number, l2: number, c2: number, newText: string) => ({
   range: { start: { line: l1, column: c1 }, end: { line: l2, column: c2 } },
   newText,
+});
+
+describe("applyFix", () => {
+  it("gives the same result as core, with both kinds of line endings", () => {
+    for (const code of [EXAMPLE, EXAMPLE.replaceAll("\n", "\r\n")]) {
+      const fixes = scan(code).flatMap((f) => (f.fix ? [f.fix] : []));
+      expect(fixes.length).toBeGreaterThan(3);
+      for (const { edits } of fixes) {
+        const expected = applyEdits(code, edits).replace(
+          /\r?\n/g,
+          code.includes("\r") ? "\r\n" : "\n",
+        );
+        expect(applyFix(code, edits)).toBe(expected);
+      }
+    }
+  });
+
+  it("keeps the order of inserts at the same place", () => {
+    const edits = [edit(0, 1, 0, 1, "1"), edit(0, 1, 0, 1, "2"), edit(1, 0, 1, 1, "X")];
+    expect(applyFix("ab\ncd", edits)).toBe("a12b\nXd");
+    expect(applyFix("ab\ncd", edits)).toBe(applyEdits("ab\ncd", edits));
+  });
 });
 
 describe("previewFix", () => {

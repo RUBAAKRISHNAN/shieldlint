@@ -120,7 +120,12 @@ export default function MonacoEditor(props: Props) {
   useEffect(() => {
     const model = editorRef.current?.getModel();
     // Typing already changed the model; setting the same text again would move the cursor.
-    if (model && model.getValue() !== value) model.setValue(value);
+    if (!model || model.getValue() === value) return;
+    if (value.includes("\r\n") !== (model.getEOL() === "\r\n")) return model.setValue(value);
+    // Unlike setValue(), this can be undone with Ctrl+Z, for example after applying a fix.
+    model.pushStackElement();
+    model.pushEditOperations([], [{ range: model.getFullModelRange(), text: value }], () => null);
+    model.pushStackElement();
   }, [value]);
 
   useEffect(() => {
