@@ -116,8 +116,6 @@ describe("scanning", () => {
 
   it("applies a fix, scans again and says what it did", async () => {
     const user = await scanExample();
-    await user.click(button(/SL004/));
-    expect(screen.queryByRole("button", { name: "Apply fix" })).toBeNull(); // only an example
     await user.click(button(/SL015/));
     await user.click(button("Apply fix"));
 
@@ -129,6 +127,23 @@ describe("scanning", () => {
     expect(screen.getByText(`Score: ${scoreOf(scan(value))} out of 100`)).toBeTruthy();
     expect(screen.queryByText(/You changed the code/)).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Results" }));
+  });
+
+  it("lets the user pick the database for an SQL fix", async () => {
+    for (const [label, query] of [
+      ["PostgreSQL ($1)", "= $1"],
+      ["MySQL (?)", "= ?"],
+    ] as const) {
+      const user = await scanExample();
+      await user.click(button(/SL004/));
+      expect(screen.queryByRole("button", { name: "Apply fix" })).toBeNull();
+      await user.click(button(`Apply for ${label}`));
+      await screen.findByText(new RegExp("Fix applied: Use a placeholder"));
+      expect((await editor()).value).toContain(query);
+      expect(screen.queryByRole("button", { name: /SL004/ })).toBeNull();
+      cleanup();
+      sessionStorage.clear();
+    }
   });
 
   it("offers no fix for code that has changed since the scan", async () => {

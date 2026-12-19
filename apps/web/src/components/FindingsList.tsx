@@ -84,7 +84,7 @@ function FindingDetails({
   line: string | undefined;
   onApply: Props["onApply"];
 }) {
-  const { fix } = f;
+  const fixes = f.fix ? [{ ...f.fix, label: null }] : (f.choices ?? []);
   return (
     <>
       {line && (
@@ -93,32 +93,37 @@ function FindingDetails({
         </pre>
       )}
       <Markdown>{splitExplanation(f.explanation).body}</Markdown>
-      {fix && code !== null && (
-        <section>
-          <h4 className="font-semibold">Fix for your code</h4>
-          <p className="text-muted mb-2 text-sm">{fix.title}</p>
-          <div className="code-block space-y-3" tabIndex={0}>
-            {previewFix(code, fix.edits).map((c) => (
-              <div key={c.line}>
-                <p className="text-muted">Line {c.line}</p>
-                {c.removed.map((l, i) => (
-                  <pre key={`-${i}`} className="text-error">
-                    <del className="no-underline">- {l}</del>
-                  </pre>
-                ))}
-                {c.added.map((l, i) => (
-                  <pre key={`+${i}`} className="text-accent">
-                    <ins className="no-underline">+ {l}</ins>
-                  </pre>
+      {fixes.length > 0 && code !== null && (
+        <section className="space-y-4">
+          <h4 className="mb-0 font-semibold">Fix for your code</h4>
+          {fixes.length > 1 && <p className="text-sm">Choose the database your project uses.</p>}
+          {fixes.map((fix) => (
+            <div key={fix.title}>
+              <p className="text-muted mb-2 text-sm">{fix.title}</p>
+              <div className="code-block space-y-3" tabIndex={0}>
+                {previewFix(code, fix.edits).map((c) => (
+                  <div key={c.line}>
+                    <p className="text-muted">Line {c.line}</p>
+                    {c.removed.map((l, i) => (
+                      <pre key={`-${i}`} className="text-error">
+                        <del className="no-underline">- {l}</del>
+                      </pre>
+                    ))}
+                    {c.added.map((l, i) => (
+                      <pre key={`+${i}`} className="text-accent">
+                        <ins className="no-underline">+ {l}</ins>
+                      </pre>
+                    ))}
+                  </div>
                 ))}
               </div>
-            ))}
-          </div>
-          {onApply && (
-            <button type="button" className="btn mt-3" onClick={() => onApply(fix)}>
-              Apply fix
-            </button>
-          )}
+              {onApply && (
+                <button type="button" className="btn mt-3" onClick={() => onApply(fix)}>
+                  {fix.label ? `Apply for ${fix.label}` : "Apply fix"}
+                </button>
+              )}
+            </div>
+          ))}
         </section>
       )}
       {f.suggestion && (

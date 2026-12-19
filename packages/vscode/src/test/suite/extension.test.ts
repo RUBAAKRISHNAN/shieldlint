@@ -63,6 +63,29 @@ describe("ShieldLint extension", () => {
     assert.match(text, /Suggested fix/);
   });
 
+  for (const [database, query] of [
+    ["PostgreSQL ($1)", 'email = $1", [req.body.email])'],
+    ["MySQL (?)", 'email = ?", [req.body.email])'],
+  ] as const) {
+    it(`offers a placeholder for ${database} on an SQL injection`, async () => {
+      const editor = await open("vulnerable.js");
+      const uri = editor.document.uri;
+      await waitFor(() => api.scanner.resultFor(editor.document), "fresh scan");
+      const sl004 = await waitFor(
+        () => shieldlint(uri).find((d) => ruleOf(d) === "SL004"),
+        "SL004",
+      );
+      const fix = await quickFix(uri, sl004.range, `Use a placeholder: ${database}`);
+      assert.notEqual(fix.isPreferred, true);
+      assert.ok(await vscode.workspace.applyEdit(fix.edit));
+      assert.ok(editor.document.getText().includes(query), editor.document.getText());
+      await waitFor(
+        () => (shieldlint(uri).some((d) => ruleOf(d) === "SL004") ? undefined : true),
+        "SL004 to disappear after the fix",
+      );
+    });
+  }
+
   it("offers a Quick Fix that removes the finding once applied", async () => {
     const editor = await open("vulnerable.js");
     const uri = editor.document.uri;

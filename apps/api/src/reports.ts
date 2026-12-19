@@ -56,7 +56,7 @@ export function toNewReport(
   // A report is a public link. Code with a secret in it is never stored, whatever was asked.
   const saveCode = wantsCode && secrets.length === 0;
   const items = result.findings.map((f): StoredFinding => {
-    const { explanation: _e, docsUrl: _d, fix, suggestion, ...rest } = f;
+    const { explanation: _e, docsUrl: _d, fix, choices, suggestion, ...rest } = f;
     // Messages quote short pieces of code, such as a cookie name, and those can be a secret.
     rest.message = maskSecrets(rest.message, secrets);
     // A fix can quote the code (moving a middleware copies it), so it is only kept with consent.
@@ -64,6 +64,7 @@ export function toNewReport(
       ...rest,
       ...(suggestion ? { suggestion: maskSecrets(suggestion, secrets) } : {}),
       ...(saveCode && fix ? { fix } : {}),
+      ...(saveCode && choices ? { choices } : {}),
     };
   });
   return {

@@ -16,7 +16,8 @@ export function hoverMarkdown(f: Finding): vscode.MarkdownString {
     md.appendMarkdown("\n\n**Suggested fix:**\n");
     md.appendCodeblock(f.suggestion, "javascript");
   }
-  if (f.fix) md.appendMarkdown(`\n\n$(lightbulb) Quick Fix available: _${f.fix.title}_`);
+  for (const fix of [...(f.fix ? [f.fix] : []), ...(f.choices ?? [])])
+    md.appendMarkdown(`\n\n$(lightbulb) Quick Fix available: _${fix.title}_`);
   md.appendMarkdown(`\n\n[Rule documentation](${f.docsUrl})`);
   return md;
 }

@@ -1,6 +1,7 @@
 import type { Scope } from "@babel/traverse";
 import * as t from "@babel/types";
 import { propertyName, unwrap, type ScanContext } from "../context.js";
+import { placeholderChoices } from "../fixes/sqlPlaceholders.js";
 import type { Rule, RuleReport } from "../types.js";
 
 /** Methods that run a SQL string. */
@@ -89,6 +90,24 @@ function analyse(
   return { literal: "", tainted: ctx.isTaintedNode(node, scope) };
 }
 
+/**
+ * Can a placeholder stand for this value? Not when it may hold a piece of SQL (`cond`, a string
+ * with quotes in it) or was escaped by hand: the database would then get the extra quotes.
+ */
+function isPlainValue(ctx: ScanContext, node: t.Expression, scope: Scope, inQuotes: boolean) {
+  if (/escape|replace/i.test(ctx.text(node))) return false;
+  const info = analyse(ctx, node, scope);
+  if (/['"`%]/.test(info.literal) || SQL_SHAPE.test(info.literal)) return false;
+  if (info.tainted || inQuotes) return true;
+  // Untainted and without quotes could be `NOW()` or a column name, except for these.
+  const value = unwrap(node);
+  if (t.isCallExpression(value))
+    return t.isIdentifier(value.callee) && /^(Number|parseInt|parseFloat)$/.test(value.callee.name);
+  let root: t.Node = value;
+  while (t.isMemberExpression(root) || t.isOptionalMemberExpression(root)) root = root.object;
+  return ctx.isRequestObject(root, scope);
+}
+
 export const sl004: Rule = {
   id: "SL004",
   name: "sql-injection",
@@ -138,6 +157,9 @@ Table and column names can't be placeholders: check them against a fixed allow-l
       reports.push({
         node: arg,
         message: `SQL injection: request data is built into the SQL string passed to ${method}(). Use placeholders.`,
+        choices: placeholderChoices(ctx, call, (value, scope, inQuotes) =>
+          isPlainValue(ctx, value, scope, inQuotes),
+        ),
         suggestion:
           method === "$queryRawUnsafe" || method === "$executeRawUnsafe"
             ? "await prisma.$queryRaw`SELECT * FROM users WHERE id = ${id}`; // tagged template = parameterised"

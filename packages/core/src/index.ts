@@ -74,6 +74,7 @@ export function scan(code: string, options: ScanOptions = {}, rules: Rule[] = al
         range: ctx.toRange(r.node),
       };
       if (r.fix) finding.fix = r.fix;
+      if (r.choices?.length) finding.choices = r.choices;
       if (r.suggestion) finding.suggestion = r.suggestion;
       findings.push(finding);
     }

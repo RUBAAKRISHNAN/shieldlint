@@ -168,6 +168,7 @@ describe("reports", () => {
     expect(store.rows[0]?.code).toBeNull();
     expect(saved).not.toContain("my_table");
     expect(saved).not.toContain("app.use(helmet())"); // the SL010 fix quotes this line
+    expect(saved).not.toContain("req.query.id"); // the SL004 choices quote this
 
     const { body } = await request(app).get(`/api/reports/${post.body.id}`).expect(200);
     expect(body).toMatchObject({
@@ -179,7 +180,9 @@ describe("reports", () => {
     });
     expect(body.codeHash).toMatch(/^[0-9a-f]{64}$/);
     expect(body.findings).toEqual(
-      coreScan(VULNERABLE).map(({ fix: _fix, ...f }) => JSON.parse(JSON.stringify(f))),
+      coreScan(VULNERABLE).map(({ fix: _fix, choices: _choices, ...f }) =>
+        JSON.parse(JSON.stringify(f)),
+      ),
     );
   });
 

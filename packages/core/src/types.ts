@@ -39,6 +39,12 @@ export interface Fix {
   excludeFromFixAll?: boolean;
 }
 
+/** One of several fixes for a finding: only the user knows which one fits their project. */
+export interface FixChoice extends Fix {
+  /** What sets it apart from the others, e.g. "PostgreSQL ($1)". */
+  label: string;
+}
+
 export interface Finding {
   /** Rule id, e.g. "SL001". */
   ruleId: string;
@@ -52,6 +58,8 @@ export interface Finding {
   range: Range;
   /** Present only when the rule can fix the problem safely. */
   fix?: Fix;
+  /** Alternatives to pick from when there is no single right fix. Never part of "Fix all". */
+  choices?: FixChoice[];
   /** Example fix code, for findings that are not auto-fixable. */
   suggestion?: string;
 }
@@ -77,6 +85,7 @@ export interface RuleReport {
   /** Overrides the rule's default severity for this one report (e.g. lower when unsure). */
   severity?: Severity;
   fix?: Fix;
+  choices?: FixChoice[];
   suggestion?: string;
 }
 

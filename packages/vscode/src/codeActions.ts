@@ -3,6 +3,7 @@
  * the finding it came from and offer:
  *   - the finding's own fix. Fixes that change app behaviour (turning on the websec stack) are
  *     not marked "preferred", so they are never applied by a single keyboard shortcut;
+ *   - its choices, when only the user knows which fix fits (the kind of database);
  *   - "Disable SLxxx for this line";
  *   - "Fix all auto-fixable ShieldLint issues".
  * It also provides `source.fixAll.shieldlint` for `editor.codeActionsOnSave`.
@@ -50,11 +51,11 @@ export class ShieldLintCodeActions implements vscode.CodeActionProvider {
     for (const diagnostic of diagnostics) {
       const finding = findings.find((f) => sameProblem(diagnostic, f));
       if (!finding) continue;
-      if (finding.fix) {
-        const action = new vscode.CodeAction(finding.fix.title, vscode.CodeActionKind.QuickFix);
-        action.edit = toWorkspaceEdit(doc.uri, finding.fix.edits);
+      for (const fix of [...(finding.fix ? [finding.fix] : []), ...(finding.choices ?? [])]) {
+        const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
+        action.edit = toWorkspaceEdit(doc.uri, fix.edits);
         action.diagnostics = [diagnostic];
-        action.isPreferred = finding.fix.isPreferred !== false;
+        action.isPreferred = fix.isPreferred !== false;
         fixes.push(action);
       }
       // Two findings of one rule on one line need only one "Disable" entry.

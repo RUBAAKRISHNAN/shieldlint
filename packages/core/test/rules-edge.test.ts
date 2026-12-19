@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdits, scan, type Finding } from "../src/index.js";
+import { applyEdits, fixAll, parseCode, scan, type Finding } from "../src/index.js";
 import { isSecretName } from "../src/rules/sl003-hardcoded-secrets.js";
 import { words } from "../src/rules/helpers.js";
 
@@ -188,6 +188,132 @@ describe("SL004 edge cases", () => {
   it("finds taint through destructured handler parameters", () => {
     const code = `app.get("/", async ({ query: { id } }, res) => { await db.query(\`DELETE FROM t WHERE id = \${id}\`); });`;
     expect(only("SL004", code)).toHaveLength(1);
+  });
+});
+
+describe("SL004 placeholder fixes", () => {
+  const handler = (body: string): string => `app.get("/", async (req, res) => {\n${body}\n});`;
+  /** The handler body after choosing PostgreSQL and after choosing MySQL. */
+  const choose = (body: string, before = ""): string[] => {
+    const code = before + handler(body);
+    const [f] = only("SL004", code);
+    expect(f, "must be reported").toBeDefined();
+    expect(f?.fix).toBeUndefined();
+    return (f?.choices ?? []).map((c) => {
+      expect(c).toMatchObject({ isPreferred: false, excludeFromFixAll: true });
+      const after = applyEdits(code, c.edits);
+      expect(parseCode(after, "app.js"), after).not.toBeNull();
+      expect(only("SL004", after)).toEqual([]);
+      return after.slice((before + handler("")).length - 4, -4);
+    });
+  };
+
+  it("offers PostgreSQL and MySQL", () => {
+    const [f] = only("SL004", handler(`db.query("SELECT * FROM t WHERE id = " + req.query.id);`));
+    expect(f?.choices?.map((c) => [c.title, c.label])).toEqual([
+      ["Use a placeholder: PostgreSQL ($1)", "PostgreSQL ($1)"],
+      ["Use a placeholder: MySQL (?)", "MySQL (?)"],
+    ]);
+  });
+
+  it.each([
+    [
+      `db.query("SELECT * FROM users WHERE id = " + req.query.id);`,
+      `db.query("SELECT * FROM users WHERE id = $1", [req.query.id]);`,
+    ],
+    [
+      `db.query("SELECT * FROM users WHERE email = '" + req.body.email + "'");`,
+      `db.query("SELECT * FROM users WHERE email = $1", [req.body.email]);`,
+    ],
+    [
+      `db.query('SELECT * FROM u WHERE a = \\'' + req.body.a + '\\' AND b = "' + req.body.b + '"');`,
+      `db.query('SELECT * FROM u WHERE a = $1 AND b = $2', [req.body.a, req.body.b]);`,
+    ],
+    [
+      "db.query(`SELECT * FROM u\\n  WHERE a = '${req.body.a}'\\n  AND n LIKE '%${req.body.n}%'`);",
+      "db.query(`SELECT * FROM u\\n  WHERE a = $1\\n  AND n LIKE $2`, [req.body.a, `%${req.body.n}%`]);",
+    ],
+    [
+      "db.query(`INSERT INTO u (a, b) VALUES ('${req.body.a}', ${Number(req.body.b)})`, (e, r) => {});",
+      "db.query(`INSERT INTO u (a, b) VALUES ($1, $2)`, [req.body.a, Number(req.body.b)], (e, r) => {});",
+    ],
+    [
+      `db.query("SELECT * FROM u WHERE a = '" + (req.body.a || req.body.b) + "'" +\n  " AND org = " + req.user.org);`,
+      `db.query("SELECT * FROM u WHERE a = $1" +\n  " AND org = $2", [req.body.a || req.body.b, req.user.org]);`,
+    ],
+    [
+      `const { id } = req.params;\nconst sql = "DELETE FROM u WHERE id = " + id;\nawait db.query(sql);`,
+      `const { id } = req.params;\nconst sql = "DELETE FROM u WHERE id = $1";\nawait db.query(sql, [id]);`,
+    ],
+  ])("rewrites %s", (body, pg) => {
+    const b = body.replaceAll("\\n", "\n");
+    const want = pg.replaceAll("\\n", "\n");
+    expect(choose(b)).toEqual([want, want.replace(/\$\d/g, "?")]);
+  });
+
+  it("is never part of Fix All", () => {
+    const code = handler(`db.query("SELECT * FROM t WHERE id = " + req.query.id);`);
+    expect(fixAll(code, { filename: "app.js" }).code).toContain('" + req.query.id');
+  });
+
+  it.each([
+    ["a column name", 'db.query("SELECT * FROM t ORDER BY " + req.query.sort);'],
+    ["a table name", "db.query(`SELECT * FROM ${req.query.t} WHERE a = 1`);"],
+    ["a qualified column", "db.query(`SELECT * FROM t WHERE a = ${req.query.t}.b`);"],
+    ["a quoted identifier", "db.query(`SELECT * FROM t WHERE a = \\`${req.query.c}\\``);"],
+    ["a JSON field", "db.query(`SELECT * FROM t WHERE d->>'${req.query.k}' = '1'`);"],
+    ["a list", "db.query(`SELECT * FROM t WHERE id IN (${req.query.ids})`);"],
+    ["LIMIT", 'db.query("SELECT * FROM t LIMIT " + req.query.n);'],
+    ["part of a string", "db.query(`SELECT * FROM t WHERE a = 'x-${req.query.a}'`);"],
+    [
+      "part of a string with a doubled quote",
+      "db.query(`SELECT * FROM t WHERE a = 'it''${req.query.a}'`);",
+    ],
+    [
+      "two values in one string",
+      "db.query(`SELECT * FROM t WHERE a = '${req.query.a}${req.query.b}'`);",
+    ],
+    ["two values in a row", 'db.query("SELECT * FROM t WHERE a = " + req.query.a + req.query.b);'],
+    [
+      "values that are already passed",
+      'db.query("SELECT * FROM t WHERE a = " + req.query.a, [1]);',
+    ],
+    ["an unknown second argument", 'db.query("SELECT * FROM t WHERE a = " + req.query.a, done);'],
+    ["an existing placeholder", 'db.query("SELECT * FROM t WHERE b = ? AND a = " + req.query.a);'],
+    ["an SQL comment", 'db.query("SELECT * FROM t -- x\\n WHERE a = " + req.query.a);'],
+    ["a JavaScript comment", 'db.query("SELECT * FROM t WHERE a = " /* a */ + req.query.a);'],
+    [
+      "a value with its own quotes",
+      `const a = "'" + req.query.a + "'"; db.query("SELECT * FROM t WHERE a = " + a);`,
+    ],
+    [
+      "a hand-escaped value",
+      `db.query("SELECT * FROM t WHERE a = '" + req.query.a.replace(/'/g, "''") + "' AND b = " + req.query.b);`,
+    ],
+    ["unknown SQL next to it", "db.query(`UPDATE t SET at = ${now} WHERE a = ${req.query.a}`);"],
+    [
+      "a query built in steps",
+      'let q = "SELECT * FROM t WHERE a = 1"; q += " AND b = " + req.query.b; db.query(q);',
+    ],
+    [
+      "a query that is used twice",
+      'const q = "SELECT * FROM t WHERE a = " + req.query.b; log(q); db.query(q);',
+    ],
+    [
+      "a name that changes in between",
+      'let a = req.query.a; const q = "SELECT * FROM t WHERE a = " + a; a = 2; db.query(q);',
+    ],
+    ["knex.raw", 'knex.raw("SELECT * FROM t WHERE a = " + req.query.a);'],
+    ["Prisma", 'prisma.$queryRawUnsafe("SELECT * FROM t WHERE a = " + req.query.a);'],
+    ["Sequelize", 'sequelize.query("SELECT * FROM t WHERE a = " + req.query.a);'],
+  ])("offers only the example for %s", (_what, body) => {
+    expect(choose(body)).toEqual([]);
+  });
+
+  it("offers only the example in a file that uses mssql", () => {
+    const query = 'db.query("SELECT * FROM t WHERE a = " + req.query.a);';
+    expect(choose(query, 'const sql = require("mssql");\n')).toEqual([]);
+    expect(choose(query, 'const { Pool } = require("pg");\n')).toHaveLength(2);
   });
 });
 
