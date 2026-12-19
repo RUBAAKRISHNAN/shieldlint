@@ -117,6 +117,15 @@ describe("SL002 edge cases", () => {
     );
   });
 
+  it("treats extra route names as plain text, whatever the user types", () => {
+    const code = `const app = express();\napp.use(helmet());\napp.post("/auth/magic(x)", h);`;
+    const hit = (extraAuthRoutes: string[]): boolean =>
+      scan(code, { extraAuthRoutes }).some((f) => f.ruleId === "SL002");
+    expect(hit(["/auth/Magic(x)/"])).toBe(true);
+    expect(hit(["magic("])).toBe(false);
+    expect(hit(["", " ", "/", ".*"])).toBe(false);
+  });
+
   it("counts an app-level limiter registered before the route, not after", () => {
     const before = `const app = express();\napp.use(rateLimit({}));\napp.post("/login", h);`;
     const after = `const app = express();\napp.post("/login", h);\napp.use(rateLimit({}));`;

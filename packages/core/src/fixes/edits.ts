@@ -48,6 +48,19 @@ export function deleteLines(ctx: ScanContext, node: t.Node): TextEdit {
   };
 }
 
+/** Add properties to an object literal: `{ a: 1 }` -> `{ a: 1, b: 2 }`. */
+export function addProps(ctx: ScanContext, obj: t.ObjectExpression, props: string): TextEdit {
+  const last = obj.properties[obj.properties.length - 1];
+  if (!last) return replaceNode(ctx, obj, `{ ${props} }`);
+  return insertAt(ctx.toRange(last).end, `, ${props}`);
+}
+
+/** Insert an argument after `arg`. Null for `f((x))`, where the node ends before the paren. */
+export function insertArgAfter(ctx: ScanContext, arg: t.Node, text: string): TextEdit | null {
+  if (arg.extra?.["parenthesized"]) return null;
+  return insertAt(ctx.toRange(arg).end, `, ${text}`);
+}
+
 /**
  * An import/require line for `{ name }` from `source`, in the file's own style
  * (ESM `import` vs CommonJS `require`), placed after the existing imports.

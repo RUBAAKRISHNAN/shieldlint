@@ -10,6 +10,7 @@ import {
   mountCovers,
   mountsOf,
 } from "./helpers.js";
+import { escapeRegExp } from "./api.js";
 import { websecSetupFix } from "./sl001-security-headers.js";
 
 /** Login-style routes: only state-changing methods matter (GET /login usually just renders a form). */
@@ -18,19 +19,31 @@ const LOGIN_WORDS = ["login", "log-in", "signin", "sign-in", "register", "signup
 const TOKEN_WORDS = ["reset", "otp", "verify", "forgot", "2fa", "mfa"];
 const SAFE_METHODS = new Set(["get", "head", "options"]);
 
+/** One pattern per word, built once: this runs for every word on every route. */
+const wordPatterns = new Map<string, RegExp>();
+
+function wordPattern(word: string): RegExp {
+  let re = wordPatterns.get(word);
+  if (!re) {
+    // Words can come from user settings, so escape them. "log-in" also matches log_in and login.
+    const body = word.toLowerCase().split("-").map(escapeRegExp).join("[-_]?");
+    re = new RegExp(`(^|[/_-])${body}([/_-]|$)`);
+    wordPatterns.set(word, re);
+  }
+  return re;
+}
+
 /** True if a path segment is (or starts/ends with) the word: /auth/login, /reset-password, /verify-otp. */
 function hasWord(path: string, word: string): boolean {
-  return path
-    .toLowerCase()
-    .split("/")
-    .some((seg) => new RegExp(`(^|[-_])${word.replace(/-/g, "[-_]?")}([-_]|$)`).test(seg));
+  return wordPattern(word).test(path.toLowerCase());
 }
 
 export function isAuthRoute(route: Route, extra: string[] = []): boolean {
   if (route.path === null) return false;
   const p = route.path;
   if (TOKEN_WORDS.some((w) => hasWord(p, w))) return true;
-  if (extra.some((e) => p === e || hasWord(p, e.replace(/^\//, "")))) return true;
+  const names = extra.map((e) => e.trim().replace(/^\/+|\/+$/g, "")).filter((e) => e !== "");
+  if (names.some((e) => hasWord(p, e))) return true;
   return !SAFE_METHODS.has(route.method) && LOGIN_WORDS.some((w) => hasWord(p, w));
 }
 

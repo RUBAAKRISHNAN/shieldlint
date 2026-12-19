@@ -12,7 +12,7 @@
  * `path.scope.getBinding(name)` returns the one declaration it refers to. Taint is stored
  * per Binding, so two different variables that both happen to be called `id` never mix.
  */
-import traverse, { type Binding, type NodePath, type Scope } from "@babel/traverse";
+import traverse, { Scope, type Binding, type NodePath } from "@babel/traverse";
 import * as t from "@babel/types";
 import type { ParseResult } from "./parser.js";
 import type { Range, ScanOptions } from "./types.js";
@@ -37,6 +37,32 @@ export const REQUEST_SOURCES = new Set([
   "cookies",
   "signedCookies",
 ]);
+
+/**
+ * Taint is a bitmask: which part of the request a value came from, plus OBJECT when it may
+ * still be an object or array. `req.params.id` is always a string, but `req.body.email` can
+ * be `{ "$ne": null }`, which is what makes NoSQL injection possible. 0 means "clean".
+ */
+export const TAINT = {
+  body: 1,
+  query: 2,
+  params: 4,
+  headers: 8,
+  cookies: 16,
+  OBJECT: 32,
+} as const;
+
+const SOURCE_MASK: Record<string, number> = {
+  body: TAINT.body | TAINT.OBJECT,
+  query: TAINT.query | TAINT.OBJECT,
+  params: TAINT.params,
+  headers: TAINT.headers,
+  cookies: TAINT.cookies,
+  signedCookies: TAINT.cookies,
+};
+
+/** Passthrough methods that also exist on arrays, so the result may still hold objects. */
+const ARRAY_METHODS = new Set(["slice", "concat", "at"]);
 
 /** String methods that keep user input dangerous (they don't sanitise it). */
 const PASSTHROUGH_METHODS = new Set([
@@ -169,7 +195,7 @@ export class ScanContext {
   /** Bindings that hold the request object (`req` in each handler). */
   private readonly requestBindings = new Set<Binding>();
   /** Bindings that hold user input (`const { id } = req.params`). */
-  private readonly taintedBindings = new Set<Binding>();
+  private readonly taintedBindings = new Map<Binding, number>();
   private readonly handlerByNode = new Map<t.Node, Handler>();
 
   constructor(
@@ -267,10 +293,19 @@ export class ScanContext {
     const dotted = memberName(node);
     if (dotted) {
       const root = dotted.split(".")[0] ?? "";
-      const imp = this.module.imports.get(root);
+      const imp = this.module.imports.get(root) ?? this.localRequire(root, path.scope);
       return { name: dotted, module: imp?.source ?? null, imported: imp?.imported ?? null };
     }
     return null;
+  }
+
+  /** `const cp = require("child_process")` written inside a function instead of at the top. */
+  private localRequire(name: string, scope: Scope): ModuleImport | undefined {
+    const decl = scope.getBinding(name)?.path;
+    const init = decl?.isVariableDeclarator() ? decl.node.init : null;
+    if (!init || !isRequireOf(init)) return undefined;
+    const source = ((init as t.CallExpression).arguments[0] as t.StringLiteral).value;
+    return { source, imported: "*" };
   }
 
   /**
@@ -310,24 +345,25 @@ export class ScanContext {
     return binding !== undefined && this.requestBindings.has(binding);
   }
 
-  /** True if the expression is a direct request source: `req.body`, `req.query.q`, `req.get("x")`. */
-  isRequestSource(node: t.Node, scope: Scope): boolean {
+  /** Mask of a direct request source: `req.body`, `req.query.q`, `req.get("x")`; 0 otherwise. */
+  private requestSource(node: t.Node, scope: Scope): number {
     node = unwrap(node);
     if (t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) {
       if (this.isRequestObject(node.object, scope)) {
         const prop = propertyName(node);
-        return prop !== null && REQUEST_SOURCES.has(prop);
+        return prop !== null && REQUEST_SOURCES.has(prop) ? (SOURCE_MASK[prop] ?? 0) : 0;
       }
-      return this.isRequestSource(node.object, scope);
+      return this.requestSource(node.object, scope);
     }
     if (t.isCallExpression(node) || t.isOptionalCallExpression(node)) {
       const callee = node.callee;
       if (t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)) {
         const prop = propertyName(callee);
-        return (prop === "get" || prop === "header") && this.isRequestObject(callee.object, scope);
+        if ((prop === "get" || prop === "header") && this.isRequestObject(callee.object, scope))
+          return TAINT.headers;
       }
     }
-    return false;
+    return 0;
   }
 
   /**
@@ -340,51 +376,69 @@ export class ScanContext {
     return this.isTaintedNode(path.node, path.scope);
   }
 
-  isTaintedNode(node: t.Node | null | undefined, scope: Scope, depth = 0): boolean {
-    if (!node || depth > 25) return false;
-    node = unwrap(node);
-    const next = (n: t.Node | null | undefined): boolean => this.isTaintedNode(n, scope, depth + 1);
+  isTaintedNode(node: t.Node | null | undefined, scope: Scope): boolean {
+    return this.taintOf(node, scope) !== 0;
+  }
 
-    if (this.isRequestSource(node, scope)) return true;
+  /** The taint bitmask (see TAINT) of an expression. */
+  taintOf(node: t.Node | null | undefined, scope: Scope, depth = 0): number {
+    if (!node || depth > 25) return 0;
+    node = unwrap(node);
+    const next = (n: t.Node | null | undefined): number => this.taintOf(n, scope, depth + 1);
+    const any = (nodes: (t.Node | null | undefined)[]): number =>
+      nodes.reduce((mask, n) => mask | next(t.isSpreadElement(n) ? n.argument : n), 0);
+    const asString = (mask: number): number => mask & ~TAINT.OBJECT;
+
+    const direct = this.requestSource(node, scope);
+    if (direct) return direct;
     switch (node.type) {
       case "Identifier": {
         const binding = scope.getBinding(node.name);
-        return binding !== undefined && this.taintedBindings.has(binding);
+        return (binding && this.taintedBindings.get(binding)) ?? 0;
       }
       case "MemberExpression":
       case "OptionalMemberExpression":
         return next(node.object);
       case "TemplateLiteral":
-        return node.expressions.some((e) => next(e));
+        return asString(any(node.expressions));
       case "BinaryExpression":
-        return node.operator === "+" && (next(node.left) || next(node.right));
+        return node.operator === "+" ? asString(any([node.left, node.right])) : 0;
       case "LogicalExpression":
-        return next(node.left) || next(node.right);
+        return any([node.left, node.right]);
       case "ConditionalExpression":
-        return next(node.consequent) || next(node.alternate);
+        return any([node.consequent, node.alternate]);
       case "AssignmentExpression":
         return next(node.right);
       case "SequenceExpression":
         return next(node.expressions[node.expressions.length - 1]);
       case "ObjectExpression":
-        return node.properties.some((p) =>
-          t.isSpreadElement(p) ? next(p.argument) : t.isObjectProperty(p) && next(p.value),
-        );
+        return any(node.properties.map((p) => (t.isObjectProperty(p) ? p.value : p)));
       case "ArrayExpression":
-        return node.elements.some((e) => (t.isSpreadElement(e) ? next(e.argument) : next(e)));
+        return any(node.elements);
       case "CallExpression":
       case "OptionalCallExpression": {
         const callee = node.callee;
         if (t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)) {
           const method = propertyName(callee);
-          if (method && PASSTHROUGH_METHODS.has(method) && next(callee.object)) return true;
+          const mask = method && PASSTHROUGH_METHODS.has(method) ? next(callee.object) : 0;
+          if (mask) return ARRAY_METHODS.has(method ?? "") ? mask : asString(mask);
         }
-        const name = memberName(callee);
-        return name !== null && PASSTHROUGH_CALLS.has(name) && node.arguments.some((a) => next(a));
+        const name = this.passthroughName(callee);
+        if (name === null) return 0;
+        const mask = any(node.arguments);
+        return mask && name === "JSON.parse" ? mask | TAINT.OBJECT : asString(mask);
       }
       default:
-        return false;
+        return 0;
     }
+  }
+
+  /** `path.join`, also when imported as `import { join } from "node:path"`; null if not passthrough. */
+  private passthroughName(callee: t.Node): string | null {
+    let name = memberName(callee);
+    const imp = name ? this.module.imports.get(name) : undefined;
+    if (imp && /^(node:)?path$/.test(imp.source)) name = `path.${imp.imported}`;
+    return name !== null && PASSTHROUGH_CALLS.has(name) ? name : null;
   }
 
   // ---------------------------------------------------------------------------
@@ -647,48 +701,53 @@ export class ScanContext {
     assignments: NodePath<t.VariableDeclarator | t.AssignmentExpression>[],
   ): void {
     for (let round = 0; round < 4; round++) {
-      const before = this.taintedBindings.size;
+      let before = 0;
+      for (const mask of this.taintedBindings.values()) before += mask;
       for (const p of assignments) {
         if (p.isVariableDeclarator()) {
           const init = p.node.init;
           if (!init) continue;
-          if (this.isTaintedNode(init, p.scope)) this.taintPattern(p.node.id, p.scope);
+          const mask = this.taintOf(init, p.scope);
+          if (mask) this.taintPattern(p.node.id, p.scope, mask);
           else if (t.isObjectPattern(p.node.id) && this.isRequestObject(unwrap(init), p.scope)) {
             this.taintSourceFields(p.node.id, p.scope);
           }
         } else if (p.isAssignmentExpression()) {
           if (p.node.operator !== "=" && p.node.operator !== "+=") continue;
-          if (this.isTaintedNode(p.node.right, p.scope)) this.taintPattern(p.node.left, p.scope);
+          const mask = this.taintOf(p.node.right, p.scope);
+          if (mask) this.taintPattern(p.node.left, p.scope, mask);
         }
       }
-      if (this.taintedBindings.size === before) break;
+      let after = 0;
+      for (const mask of this.taintedBindings.values()) after += mask;
+      if (after === before) break;
     }
   }
 
   /** `{ body, query: q, params: { id } }` destructured from `req`: taint the request-source fields. */
   private taintSourceFields(pattern: t.ObjectPattern, scope: Scope): void {
     for (const prop of pattern.properties) {
-      if (t.isObjectProperty(prop) && REQUEST_SOURCES.has(propertyKey(prop) ?? "")) {
-        this.taintPattern(prop.value, scope);
-      }
+      if (!t.isObjectProperty(prop)) continue;
+      const mask = SOURCE_MASK[propertyKey(prop) ?? ""];
+      if (mask) this.taintPattern(prop.value, scope, mask);
     }
   }
 
   /** Mark every variable bound by a pattern (`id`, `{ a, b: { c } }`, `[x, ...rest]`) as tainted. */
-  private taintPattern(pattern: t.Node, scope: Scope): void {
+  private taintPattern(pattern: t.Node, scope: Scope, mask: number): void {
     if (t.isIdentifier(pattern)) {
       const b = scope.getBinding(pattern.name);
-      if (b) this.taintedBindings.add(b);
+      if (b) this.taintedBindings.set(b, (this.taintedBindings.get(b) ?? 0) | mask);
     } else if (t.isObjectPattern(pattern)) {
       for (const prop of pattern.properties) {
-        this.taintPattern(t.isRestElement(prop) ? prop.argument : prop.value, scope);
+        this.taintPattern(t.isRestElement(prop) ? prop.argument : prop.value, scope, mask);
       }
     } else if (t.isArrayPattern(pattern)) {
-      for (const el of pattern.elements) if (el) this.taintPattern(el, scope);
+      for (const el of pattern.elements) if (el) this.taintPattern(el, scope, mask);
     } else if (t.isAssignmentPattern(pattern)) {
-      this.taintPattern(pattern.left, scope);
+      this.taintPattern(pattern.left, scope, mask);
     } else if (t.isRestElement(pattern)) {
-      this.taintPattern(pattern.argument, scope);
+      this.taintPattern(pattern.argument, scope, mask);
     }
   }
 }
@@ -696,6 +755,21 @@ export class ScanContext {
 // -----------------------------------------------------------------------------
 // Free helpers
 // -----------------------------------------------------------------------------
+
+/**
+ * Babel's scope builder throws on `const a = 1; const a = 2;`, which would lose every finding in
+ * a file that is only half edited. There is no option for it, so we switch the check off while
+ * the context is built. That is synchronous, so no other Babel user in the process is affected.
+ */
+export function allowDuplicateDeclarations<T>(build: () => T): T {
+  const original = Scope.prototype.checkBlockScopedCollisions;
+  Scope.prototype.checkBlockScopedCollisions = () => {};
+  try {
+    return build();
+  } finally {
+    Scope.prototype.checkBlockScopedCollisions = original;
+  }
+}
 
 function getProgramPath(ast: t.File): NodePath<t.Program> {
   let program: NodePath<t.Program> | null = null;
@@ -736,7 +810,7 @@ export function propertyName(node: t.MemberExpression | t.OptionalMemberExpressi
   return null;
 }
 
-function propertyKey(prop: t.ObjectProperty): string | null {
+export function propertyKey(prop: t.ObjectProperty): string | null {
   if (t.isIdentifier(prop.key) && !prop.computed) return prop.key.name;
   if (t.isStringLiteral(prop.key)) return prop.key.value;
   return null;

@@ -26,9 +26,9 @@ export function hasSecurityHeaders(ctx: ScanContext, app: string): boolean {
   if (used) return true;
   // websec.protect(app, routes) sets everything up itself.
   return ctx.calls.some((c) => {
+    if (!t.isIdentifier(c.node.arguments[0], { name: app })) return false; // cheap check first
     const callee = c.get("callee");
-    if (!callee.isMemberExpression() || !t.isIdentifier(c.node.arguments[0], { name: app }))
-      return false;
+    if (!callee.isMemberExpression()) return false;
     const info = ctx.describe(callee.get("object"));
     return isWebsecStack(info) && t.isIdentifier(callee.node.property, { name: "protect" });
   });
