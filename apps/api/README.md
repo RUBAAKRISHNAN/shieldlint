@@ -38,6 +38,12 @@ npm run db:migrate
 npm run dev                                # http://localhost:4000/api/rules
 ```
 
+## Deploy
+
+`render.yaml` in the repository root describes the Render service. Create it with **New > Blueprint**;
+Render asks only for `DATABASE_URL`. Use a direct (not pooled) connection string, because the build
+also runs the migrations.
+
 ## Tests
 
 `npm test` needs no database: it uses an in-memory store and skips `test/database.test.ts`. To run

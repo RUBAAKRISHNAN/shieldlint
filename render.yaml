@@ -1,0 +1,25 @@
+# The API on Render (dashboard: New > Blueprint). The database is on Neon, because Render's free
+# one is deleted after 30 days.
+services:
+  - type: web
+    name: shieldlint-api
+    runtime: node
+    plan: free
+    branch: main
+    # A push is deployed only after GitHub Actions passed.
+    autoDeployTrigger: checksPass
+    # --include=dev: the build needs TypeScript and Prisma's command line.
+    buildCommand: npm ci --include=dev && npm run build -w @shieldlint/core -w @shieldlint/api && npm run db:migrate -w @shieldlint/api
+    startCommand: npm run start -w @shieldlint/api
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false # secret: Render asks for it, it is never in the repository
+      - key: WEB_ORIGINS
+        value: https://getshieldlint.vercel.app
+      - key: TRUST_PROXY
+        value: "1"
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"

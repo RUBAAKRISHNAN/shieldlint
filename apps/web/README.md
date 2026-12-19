@@ -29,8 +29,9 @@ npm run build -w @shieldlint/web    # writes dist/
 npm run preview -w @shieldlint/web  # serves dist/ with the headers from vercel.json
 ```
 
-For a hosted build, set `VITE_API_URL` to the address of the API (see `.env.example`), and add the
-address of the website to the API's CORS allow-list.
+On Vercel, the build uses the hosted API, `https://shieldlint-api.onrender.com`. To use another one,
+set `VITE_API_URL` there, change `connect-src` in `vercel.json`, and add the address of the website to
+the API's `WEB_ORIGINS`.
 
 ## Good to know
 

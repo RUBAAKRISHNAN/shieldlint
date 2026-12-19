@@ -3,6 +3,10 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import vercel from "./vercel.json" with { type: "json" };
 
+// Builds on Vercel talk to the hosted API; it is public, not a secret. A VITE_API_URL set in Vercel
+// wins. If the address changes, change connect-src in vercel.json too.
+if (process.env.VERCEL) process.env.VITE_API_URL ||= "https://shieldlint-api.onrender.com";
+
 const toApi = { "/api": process.env.API_URL ?? "http://localhost:4000" };
 
 export default defineConfig({
