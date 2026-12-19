@@ -5,6 +5,7 @@ services:
     name: shieldlint-api
     runtime: node
     plan: free
+    region: ohio # next to the Neon database; it cannot be changed later
     branch: main
     # A push is deployed only after GitHub Actions passed.
     autoDeployTrigger: checksPass
