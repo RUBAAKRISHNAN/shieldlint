@@ -10,6 +10,7 @@ export { ScanContext } from "./context.js";
 export { parseCode } from "./parser.js";
 export { applyEdits, offsetAt } from "./fixes/apply.js";
 export { diffEdits } from "./fixes/diff.js";
+export { countBySeverity, scoreOf, type SeverityCounts } from "./score.js";
 export { suppressLineEdit } from "./suppress.js";
 export type { FixAllResult } from "./fixes/fixAll.js";
 
