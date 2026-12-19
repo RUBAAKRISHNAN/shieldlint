@@ -6,7 +6,8 @@
  * Node with a small stand-in for the `vscode` module, so VS Code's own work doesn't add noise.
  *
  * 5 warm-up scans (V8 compiles hot code while it runs), then 50 timed scans. The median must be
- * under 100 ms; p95 shows the spread.
+ * under 100 ms; p95 shows the spread. On GitHub Actions the limit is 200 ms: its shared machines
+ * are slower and uneven, so there it only catches a real slowdown.
  */
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -14,7 +15,7 @@ import { performance } from "node:perf_hooks";
 
 const WARM_UP = 5;
 const RUNS = 50;
-const TARGET_MS = 100;
+const TARGET_MS = process.env.GITHUB_ACTIONS === "true" ? 200 : 100;
 
 // --- Stand-in for the VS Code API --------------------------------------------------------------
 const disposable = () => ({ dispose() {} });
