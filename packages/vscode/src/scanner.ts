@@ -1,7 +1,7 @@
 /**
  * Scans open documents and publishes diagnostics.
  *
- *  - Only open documents are scanned, never the whole workspace in the background.
+ *  - Only open documents are scanned here; the whole workspace only on command (workspaceScan.ts).
  *  - On open/save we scan at once; while typing we wait until the user pauses for
  *    500 ms (debounce), so even large files never slow down typing.
  *  - The findings of the last scan are kept per document *version*, so hovers and
@@ -10,12 +10,13 @@
 import * as vscode from "vscode";
 import { scan, type Finding } from "@shieldlint/core";
 import { toDiagnostic } from "./diagnostics.js";
+import { scanOptionsFor } from "./settings.js";
 
 export const LANGUAGES = ["javascript", "typescript", "javascriptreact", "typescriptreact"];
 const SCHEMES = new Set(["file", "untitled", "vscode-vfs"]);
 export const DEBOUNCE_MS = 500;
 /** Generated bundles can be megabytes; they are not hand-written Express code. */
-const MAX_LENGTH = 2_000_000;
+export const MAX_LENGTH = 2_000_000;
 
 export interface ScanResult {
   version: number;
@@ -52,7 +53,7 @@ export class Scanner implements vscode.Disposable {
       this.clear(doc.uri);
       return;
     }
-    const findings = scan(doc.getText(), { filename: doc.fileName });
+    const findings = scan(doc.getText(), scanOptionsFor(doc.uri));
     this.results.set(doc.uri.toString(), { version: doc.version, findings });
     this.collection.set(doc.uri, findings.map(toDiagnostic));
     this.changed.fire(doc.uri);

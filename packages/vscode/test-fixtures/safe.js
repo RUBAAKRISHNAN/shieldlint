@@ -4,7 +4,7 @@ const helmet = require("helmet");
 
 const app = express();
 app.use(helmet());
-app.use(express.json());
+app.use(express.json({ limit: "100kb" }));
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5 });
 const JWT_SECRET = process.env.JWT_SECRET;

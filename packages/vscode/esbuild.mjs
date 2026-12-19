@@ -27,6 +27,7 @@ if (tests) {
       "src/test/runTest.ts",
       "src/test/suite/index.ts",
       "src/test/suite/extension.test.ts",
+      "src/test/suite/phase4.test.ts",
     ],
     outdir: "out/test",
     outbase: "src/test",

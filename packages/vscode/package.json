@@ -28,12 +28,273 @@
   "main": "./dist/extension.js",
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": true,
-      "description": "ShieldLint only reads open files; it never runs workspace code."
+      "supported": "limited",
+      "description": "ShieldLint never runs workspace code. In an untrusted workspace it won't install websec-kit and ignores the workspace's own fixAllOnSave setting.",
+      "restrictedConfigurations": [
+        "shieldlint.fixAllOnSave"
+      ]
     },
     "virtualWorkspaces": true
   },
-  "contributes": {},
+  "contributes": {
+    "commands": [
+      {
+        "command": "shieldlint.scanWorkspace",
+        "title": "Scan Workspace",
+        "category": "ShieldLint",
+        "enablement": "workspaceFolderCount > 0"
+      },
+      {
+        "command": "shieldlint.showReport",
+        "title": "Show Report",
+        "category": "ShieldLint",
+        "enablement": "workspaceFolderCount > 0"
+      },
+      {
+        "command": "shieldlint.fixAll",
+        "title": "Fix All Auto-Fixable Issues",
+        "category": "ShieldLint"
+      },
+      {
+        "command": "shieldlint.installWebsecKit",
+        "title": "Install websec-kit",
+        "category": "ShieldLint",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
+      }
+    ],
+    "configuration": {
+      "title": "ShieldLint",
+      "properties": {
+        "shieldlint.fixAllOnSave": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "order": 0,
+          "markdownDescription": "Apply all safe ShieldLint fixes when you save a file yourself (not on auto-save). Fixes that change how your app behaves, such as adding websec-kit, are never included."
+        },
+        "shieldlint.extraAuthRoutes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "order": 1,
+          "markdownDescription": "Extra route names that must be rate limited like a login route (rule SL002), for example `magic-link`."
+        },
+        "shieldlint.rules.SL001": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 10,
+          "description": "The Express app has no security headers middleware (helmet or websec-kit). (default: warning)"
+        },
+        "shieldlint.rules.SL002": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 11,
+          "description": "Login, signup, password reset and OTP routes must be rate limited. (default: error)"
+        },
+        "shieldlint.rules.SL003": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 12,
+          "description": "Secrets, passwords, tokens and API keys must not be written in source code. (default: error)"
+        },
+        "shieldlint.rules.SL004": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 13,
+          "description": "Request data must not be concatenated into SQL strings. (default: error)"
+        },
+        "shieldlint.rules.SL005": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 14,
+          "description": "Request objects must not be passed straight into MongoDB filters. (default: error)"
+        },
+        "shieldlint.rules.SL006": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 15,
+          "description": "Request data must not be run as code (eval, new Function, vm). (default: error)"
+        },
+        "shieldlint.rules.SL007": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 16,
+          "description": "Request data must not be put into shell commands. (default: error)"
+        },
+        "shieldlint.rules.SL008": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 17,
+          "description": "Request data must not decide which file path is read. (default: error)"
+        },
+        "shieldlint.rules.SL009": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 18,
+          "description": "CORS must not allow every origin together with credentials. (default: error)"
+        },
+        "shieldlint.rules.SL010": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 19,
+          "description": "Security middleware must be registered before the routes it should protect. (default: warning)"
+        },
+        "shieldlint.rules.SL011": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 20,
+          "description": "Cookies need the httpOnly, secure and sameSite flags. (default: warning)"
+        },
+        "shieldlint.rules.SL012": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 21,
+          "description": "jwt.verify needs an algorithms list; jwt.sign needs a long, private secret. (default: warning)"
+        },
+        "shieldlint.rules.SL013": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 22,
+          "description": "Error handlers must not send stack traces or raw errors to the client. (default: warning)"
+        },
+        "shieldlint.rules.SL014": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 23,
+          "description": "Records loaded by an id from the URL should be checked against the logged-in user. (default: info)"
+        },
+        "shieldlint.rules.SL015": {
+          "type": "string",
+          "enum": [
+            "default",
+            "off",
+            "error",
+            "warning",
+            "info"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "order": 24,
+          "description": "express.json() should state its body size limit explicitly. (default: info)"
+        }
+      }
+    }
+  },
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
